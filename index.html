@@ -80983,8 +80983,17 @@ function setCrTab(k) {
   if (pv) pv.style.visibility = i === 0 ? "hidden" : "visible";
   if (nx) nx.classList.toggle("hidden", i === CR_TABS.length - 1);
 }
-const GAME_VERSION = "1.86";
+const GAME_VERSION = "1.86.1";
 const PATCH_NOTES = [
+  {
+    v: "1.86.1",
+    date: "01/12/2026",
+    titre: "Les compagnons du Rôdeur",
+    items: [
+      "🐾 Compagnons du Rôdeur redessinés dans le style des héros : le loup, le sanglier, l'ours et le dragonnet ont une grosse tête, de grands yeux et des couleurs franches, avec une marche et une respiration animées. Tous les pelages, tailles et effets s'appliquent.",
+      "🐺 Ils marchent à ton rythme, respirent quand tu t'arrêtes, et gardent leur pelage, leur taille (Petite à Colossale) et leur effet (Lueur, Braises, Givre, Étoiles, Néant, Divin).",
+    ],
+  },
   {
     v: "1.86",
     date: "01/12/2026",
@@ -82111,7 +82120,9 @@ function showPatchNotes(all) {
   const m = document.getElementById("modal-patch"),
     b = document.getElementById("modal-patch-body");
   if (!m || !b) return;
-  const list = all ? PATCH_NOTES : PATCH_NOTES.slice(0, 1);
+  // un correctif (1.86.1) s'affiche avec les notes de sa version principale (1.86)
+  const base = GAME_VERSION.split(".").slice(0, 2).join(".");
+  const list = all ? PATCH_NOTES : PATCH_NOTES.filter((n, i) => i === 0 || (base !== GAME_VERSION && n.v === base));
   b.innerHTML = list
     .map(
       (n, i) =>
@@ -82140,6 +82151,16 @@ function patchUnseen() {
 /* NOUVEAUTÉS EN SLIDES : à l'arrivée en jeu, une fenêtre animée (vrais sprites du jeu)
    remplace la note écrite. Les notes écrites restent consultables (historique, menu). */
 const PATCH_SLIDES = {
+  "1.86.1": [
+    {
+      tag: "Rôdeur",
+      t: "Des compagnons tout neufs",
+      d: "Loup, sanglier, ours et dragonnet sont redessinés dans le style des héros : grosse tête, grands yeux, marche et respiration animées. Tous les pelages s'appliquent.",
+      art: "pets",
+      ids: ["loup", "sanglier", "ours", "dragonnet"],
+      theme: "forest",
+    },
+  ],
   1.86: [
     {
       tag: "Occultiste",
@@ -82464,6 +82485,14 @@ const PatchSlides = (() => {
         ctx.textAlign = "center";
         ctx.fillText("VS", 330, 70);
       }
+    } else if (s.art === "pets") {
+      scene(ctx, s.theme, t, t * 40);
+      hero(ctx, 20, t, true, false, "rodeur");
+      s.ids.forEach((id, i) => {
+        try {
+          drawBeast(ctx, id, 200 + i * 112, GY - 4, 1, t + i * 0.3, true, false);
+        } catch (e) {}
+      });
     } else if (s.art === "riders") {
       scene(ctx, s.theme, t, t * 60);
       const n = s.ids.length,
@@ -83728,7 +83757,17 @@ function openGuide(id) {
 
 // À l'arrivée en jeu : slides si la version en a, sinon la note écrite
 function showPatchIntro() {
+  let prev = "";
+  try {
+    prev = localStorage.getItem("lumenia_patch_seen") || "";
+  } catch (e) {}
   markPatchSeen();
+  // correctif : on remontre aussi les nouveautés de la version principale, à la suite
+  const base = GAME_VERSION.split(".").slice(0, 2).join(".");
+  if (base !== GAME_VERSION && PATCH_SLIDES[base]) {
+    const all = [...(PATCH_SLIDES[GAME_VERSION] || []), ...PATCH_SLIDES[base]];
+    if (PatchSlides.openDeck({ slides: all, head: "NOUVEAUTÉS — VERSION " + GAME_VERSION, notes: true })) return;
+  }
   if (!PatchSlides.open(GAME_VERSION)) showPatchNotes(false);
 }
 
