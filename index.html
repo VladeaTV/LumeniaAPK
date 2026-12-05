@@ -87057,6 +87057,7 @@ const PATCH_NOTES = [
       "⚗️ Nouvel écran d'Alchimie : toutes les potions en grandes icônes avec ton stock. Clique sur une potion pour voir son effet en pastilles (ATQ +40 %, ⏱ 90 s…) et ses ingrédients en icônes. Les fioles affichent leurs vrais dégâts par seconde, calculés avec ton Esprit.",
       "👑 Icônes corrigées : les couronnes et les heaumes cornus s'affichent enfin correctement dans la Forge et l'inventaire.",
       "🗺️ Nouvelle fenêtre de départ : quand tu choisis une difficulté, elle rappelle le niveau et le BP conseillés, tes PV et tes soins, puis te propose de partir maintenant, de lancer la boucle d'expédition, ou de te préparer d'abord.",
+      "🌌 Sanctuaire des Étoiles plus clair : un menu sous la scène (Artisanat / Le ciel étoilé) explique chaque lieu, les boutons de la scène sont plus gros, et le contenu ouvert (Longue-vue, Observatoire…) s'affiche tout de suite avec un bouton Fermer. Une pastille signale les présages à suivre.",
       "⌨️ Échap ferme la fenêtre ouverte (sélecteur d'équipement, fiches, guides, marchand, coffre…). Sans fenêtre ouverte, il ouvre toujours le menu.",
       "🛡️ Correction : un gros coup porté à un ennemi presque mort qui venait de lever son bouclier entame maintenant tout le bouclier (les dégâts n'étaient plus comptés au-delà des derniers PV). Merci Awenta !",
       "🎒 Le sac n'affiche plus de barre de défilement quand tous tes objets tiennent à l'écran.",
@@ -97898,6 +97899,32 @@ function mqTick() {
   }
 }
 
+/* Menu du Sanctuaire : met en avant l'onglet ouvert et affiche ce qui attend le joueur */
+function mqSanctMenu() {
+  const v = document.getElementById("view-sanctuaire");
+  if (!v) return;
+  const tab = typeof _snTab !== "undefined" ? _snTab : null;
+  v.querySelectorAll("[data-snc]").forEach(b => b.classList.toggle("on", b.dataset.snc === tab));
+  const bd = (k, txt, hot) => {
+    const el = v.querySelector(`[data-snc-bd="${k}"]`);
+    if (el) {
+      el.textContent = txt || "";
+      el.classList.toggle("hot", !!hot);
+      el.style.display = txt ? "" : "none";
+    }
+  };
+  try {
+    const P = sncPresages(),
+      free = P.filter(p => !p.on && !p.done).length;
+    bd("vue", free ? `${free} à suivre` : P.length ? "✔ suivis" : "", free > 0);
+  } catch (e) {}
+  const dust = (state.ressources && state.ressources.poussiere_etoile) || 0;
+  const du = document.getElementById("snc-dust");
+  if (du) du.textContent = `✨ ${dust.toLocaleString("fr-FR")} Poussière d'étoile`;
+  bd("obs", "", false);
+  bd("miroir", "", false);
+  bd("faille", "", false);
+}
 /* Sanctuaire des Étoiles : balcon animé en contre-plongée */
 let _mqSanctRaf = 0;
 function mqSanctView() {
@@ -97917,13 +97944,25 @@ function mqSanctView() {
           <div class="flex items-center gap-3 border-b border-slate-800 pb-3"><div class="text-2xl">🌌</div><div><div class="text-base font-bold text-white">Sanctuaire des Étoiles</div><div class="text-[11px] text-slate-400">Un refuge de lumière offert par Helia et Armine. Au-dessus, le Néant veille toujours.</div></div></div>
           <div class="mq-sanct"><canvas id="mq-sanct-cv" width="320" height="180"></canvas>
             <button type="button" class="ui-btn mq-hot" data-sanct="forge_etoilee" style="left:37%;top:66%">🌠 Forge Étoilée</button>
-            <button type="button" class="ui-btn mq-hot" data-sanct="perfectionner" style="left:63%;top:66%">✨ Perfectionner</button>
+            <button type="button" class="ui-btn mq-hot" data-sanct="perfectionner" style="left:63%;top:66%">💎 Perfectionner</button>
             <button type="button" class="ui-btn mq-hot" data-snc="vue" style="left:55%;top:52%">🔭 Longue-vue</button>
-            <button type="button" class="ui-btn mq-hot" data-snc="faille" style="left:30%;top:37%">🌀 Observer la faille</button>
+            <button type="button" class="ui-btn mq-hot" data-snc="faille" style="left:30%;top:37%">🌀 La faille</button>
             <button type="button" class="ui-btn mq-hot" data-snc="obs" style="left:70%;top:10%">✨ Observatoire</button>
-            <button type="button" class="ui-btn mq-hot" data-snc="miroir" style="left:50%;top:90%">🪞 Miroir des Souvenirs</button></div>
-          <div class="grid grid-cols-2 gap-2 sm:hidden"><button type="button" class="ui-btn mq-b2" data-sanct="forge_etoilee">🌠 Forge Étoilée</button><button type="button" class="ui-btn mq-b2" data-sanct="perfectionner">✨ Perfectionner</button>
-            <button type="button" class="ui-btn mq-b2" data-snc="vue">🔭 Longue-vue</button><button type="button" class="ui-btn mq-b2" data-snc="faille">🌀 La faille</button><button type="button" class="ui-btn mq-b2" data-snc="obs">✨ Observatoire</button><button type="button" class="ui-btn mq-b2" data-snc="miroir">🪞 Miroir</button></div>
+            <button type="button" class="ui-btn mq-hot" data-snc="miroir" style="left:50%;top:90%">🪞 Miroir</button></div>
+          <div class="snc-menu">
+            <div class="snc-grp"><div class="snc-h">⚒️ Artisanat</div>
+              <button type="button" class="ui-btn snc-card" data-sanct="forge_etoilee"><span class="snc-ic">🌠</span><span class="snc-tx"><b>Forge Étoilée</b><small>Forge la panoplie étoilée de ta classe avec les trésors de l'Abysse.</small></span><span class="snc-go">Ouvrir ›</span></button>
+              <button type="button" class="ui-btn snc-card" data-sanct="perfectionner"><span class="snc-ic">💎</span><span class="snc-tx"><b>Perfectionner</b><small>Relance une ou plusieurs stats d'un équipement avec des Éclats de Forge.</small></span><span class="snc-go">Ouvrir ›</span></button>
+            </div>
+            <div class="snc-grp"><div class="snc-h">🌌 Le ciel étoilé <span class="snc-dust" id="snc-dust"></span></div>
+              <div class="snc-grid">
+                <button type="button" class="ui-btn snc-card" data-snc="vue"><span class="snc-ic">🔭</span><span class="snc-tx"><b>Longue-vue des Présages</b><small>Chaque jour, des présages à suivre pour des bonus en expédition.</small></span><span class="snc-bd" data-snc-bd="vue"></span></button>
+                <button type="button" class="ui-btn snc-card" data-snc="obs"><span class="snc-ic">✨</span><span class="snc-tx"><b>Observatoire</b><small>Relie les étoiles des constellations : bonus permanents.</small></span><span class="snc-bd" data-snc-bd="obs"></span></button>
+                <button type="button" class="ui-btn snc-card" data-snc="miroir"><span class="snc-ic">🪞</span><span class="snc-tx"><b>Miroir des Souvenirs</b><small>Revis les grands moments de l'histoire.</small></span><span class="snc-bd" data-snc-bd="miroir"></span></button>
+                <button type="button" class="ui-btn snc-card" data-snc="faille"><span class="snc-ic">🌀</span><span class="snc-tx"><b>Observer la faille</b><small>La déchirure du Néant, vue de près.</small></span><span class="snc-bd" data-snc-bd="faille"></span></button>
+              </div>
+            </div>
+          </div>
           <div id="snc-panel"></div>
         </div>`;
     v.addEventListener("click", e => {
@@ -97935,6 +97974,15 @@ function mqSanctView() {
       const n = e.target.closest("[data-snc]");
       if (n) {
         sncOpen(n.dataset.snc);
+        mqSanctMenu();
+        // le contenu s'ouvre sous la scène : on y descend pour qu'on le voie tout de suite
+        const pn = document.getElementById("snc-panel");
+        if (pn && pn.innerHTML)
+          setTimeout(() => {
+            try {
+              pn.scrollIntoView({ behavior: "smooth", block: "start" });
+            } catch (er) {}
+          }, 30);
         return;
       }
       try {
@@ -97944,6 +97992,7 @@ function mqSanctView() {
       }
     });
   }
+  mqSanctMenu();
   try {
     mqEvent("sanct_visit", 1);
   } catch (e) {}
@@ -98724,8 +98773,25 @@ function mqExpButtons() {
         .mqd-btns { display: flex; gap: 10px; justify-content: center; margin-top: 14px; flex-wrap: wrap; } .mqd-note { font-size: 11px; color: #94a3b8; margin-top: 10px; }
         .mq-sanct { position: relative; max-width: 880px; margin: 0 auto; border-radius: 12px; overflow: hidden; border: 1px solid #4c1d95; box-shadow: 0 0 40px rgba(147,51,234,.25); }
         .mq-sanct canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
-        .mq-hot { position: absolute; transform: translate(-50%, -50%); padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(30,27,75,.75); border: 1px solid rgba(196,181,253,.7); box-shadow: 0 0 14px rgba(167,139,250,.6); }
-        .mq-hot:hover { background: rgba(67,56,202,.9); } @media (max-width: 639px) { .mq-hot { display: none; } }
+        .mq-hot { position: absolute; transform: translate(-50%, -50%); padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #fff; background: rgba(30,27,75,.85); border: 2px solid rgba(196,181,253,.8); box-shadow: 0 0 14px rgba(167,139,250,.6); cursor: pointer; z-index: 2; white-space: nowrap; }
+        .mq-hot::before { content: ""; position: absolute; inset: -10px; border-radius: 999px; } /* zone de clic élargie */
+        .mq-hot:hover, .mq-hot.on { background: rgba(91,33,182,.95); border-color: #fde68a; transform: translate(-50%, -50%) scale(1.07); box-shadow: 0 0 20px rgba(253,230,138,.55); }
+        @media (max-width: 639px) { .mq-hot { display: none; } }
+        .snc-menu { display: grid; grid-template-columns: 1fr; gap: 12px; max-width: 880px; margin: 0 auto; }
+        @media (min-width: 900px) { .snc-menu { grid-template-columns: 1fr 2fr; } }
+        .snc-grp { display: flex; flex-direction: column; gap: 8px; }
+        .snc-grid { display: grid; grid-template-columns: 1fr; gap: 8px; } @media (min-width: 640px) { .snc-grid { grid-template-columns: 1fr 1fr; } }
+        .snc-h { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--color-amber-400, #fbbf24); padding-bottom: 6px; border-bottom: 1px solid var(--color-slate-700, #334155); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+        .snc-dust { font-size: 11px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--color-slate-300, #cbd5e1); }
+        .snc-card { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; padding: 10px 12px; border-radius: 10px; background: var(--color-slate-900, #0f172a); border: 1px solid var(--color-slate-700, #334155); }
+        .snc-card:hover { border-color: #a78bfa; } .snc-card.on { border-color: #fbbf24; box-shadow: 0 0 0 1px #fbbf24, 0 0 14px rgba(251,191,36,.3); }
+        .snc-ic { font-size: 24px; flex: none; width: 32px; text-align: center; }
+        .snc-tx { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+        .snc-tx b { font-size: 13px; color: var(--color-slate-100, #f1f5f9); } .snc-tx small { font-size: 11px; line-height: 1.35; color: var(--color-slate-400, #94a3b8); }
+        .snc-go { flex: none; font-size: 11px; font-weight: 700; color: #c4b5fd; }
+        .snc-bd { flex: none; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--color-slate-800, #1e293b); color: var(--color-slate-300, #cbd5e1); border: 1px solid var(--color-slate-700, #334155); }
+        .snc-bd.hot { background: #b45309; color: #fff7ed; border-color: #fbbf24; }
+        #snc-panel { scroll-margin-top: 90px; max-width: 880px; margin-left: auto; margin-right: auto; }
         .wm-lab.mq-wm-sanct { cursor: pointer; color: #e9d5ff; text-shadow: 0 0 8px rgba(196,132,252,.9); }
         .cr-skip { font-size: 12px; opacity: .85; }
         html.perf-ultra .mq-glow, html.perf-ultra .title-divine, html.perf-ultra .title-divine::before, html.perf-ultra .title-divine::after, html.perf-ultra .title-rainbow, html.perf-ultra .mq-ring, html.perf-ultra .mq-ar { animation: none !important; }
@@ -105235,7 +105301,7 @@ function sncOpen(tab) {
   const dust = state.ressources.poussiere_etoile || 0,
     B = id => UNIVERS_CONFIG.biomes.find(b => b.id === id) || { nom: id };
   const hd = (ic, t, sub) =>
-    `<div class="flex items-center gap-3"><div class="text-2xl">${ic}</div><div><div class="text-base font-bold text-amber-200">${t}</div><div class="text-[11px] text-slate-400">${sub}</div></div></div>`;
+    `<div class="flex items-center gap-3"><div class="text-2xl">${ic}</div><div class="flex-1"><div class="text-base font-bold text-amber-200">${t}</div><div class="text-[11px] text-slate-400">${sub}</div></div><button type="button" data-snc="${_snTab}" class="ui-btn flex-none px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 border border-slate-600 text-slate-200" title="Fermer">✕ Fermer</button></div>`;
   if (_snTab === "vue") {
     const P = sncPresages();
     box.innerHTML = `<div class="melvor-card p-4 space-y-3">${hd("🔭", "Longue-vue des Présages", "Chaque jour (à minuit, comme les quêtes journalières), la longue-vue révèle des présages sur Lumenia. Suis-en un pour l'activer ; chacun ne sert qu'une fois.")}
