@@ -62308,6 +62308,11 @@ function renderExpeditionView() {
         state.expedition.trainSel = false;
         renderExpeditionView();
         saveGame();
+        // fenêtre de départ : partir maintenant, en boucle, ou se préparer d'abord
+        try {
+          const bB = UNIVERS_CONFIG.biomes.find(x => x.id === bid);
+          if (bB) openExpLaunch(bB, getExpDifficulty(bB));
+        } catch (er) {}
       });
     });
     drawBiomeSplashes(performance.now() / 1000);
@@ -65418,6 +65423,88 @@ function openCampChest(info) {
 function closeCampChest() {
   cancelAnimationFrame(_chestRaf);
   const b = document.getElementById("camp-chest-modal");
+  if (b) b.remove();
+}
+
+/* ---------- Fenêtre de départ : après le choix d'une difficulté → Partir maintenant / Boucle / Se préparer ---------- */
+function openExpLaunch(biome, diff) {
+  let box = document.getElementById("exp-launch-modal");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "exp-launch-modal";
+    document.body.appendChild(box);
+    box.addEventListener("click", e => {
+      if (e.target === box) closeExpLaunch();
+    });
+  }
+  box.className = "fixed inset-0 z-[80] flex items-center justify-center p-3 bg-black/70";
+  const st = getHeroTotalStats(),
+    h = state.hero;
+  let rec = "";
+  try {
+    const rc = diff ? diffRecLevel(biome, diff) : null,
+      bp = diff ? diffRecBP(biome, diff) : 0,
+      me = heroBP();
+    const ok = !bp || me >= bp,
+      low = bp && me < bp * 0.75;
+    rec =
+      (rc ? `🎯 Niveau conseillé : ${rc[0]}–${rc[1]} (toi : ${h.niveau})` : "") +
+      (bp
+        ? `<br>⚔️ BP conseillé : ${bpFmt(bp)} • toi : <b class="${ok ? "text-emerald-400" : low ? "text-rose-400" : "text-amber-400"}">${bpFmt(me)}</b>`
+        : "");
+  } catch (e) {}
+  let pots = 0;
+  try {
+    Object.keys(state.ressources || {}).forEach(k => {
+      const r = UNIVERS_CONFIG.ressources[k];
+      if (r && r.effet && (r.effet.pvPct || r.effet.pvFlat)) pots += state.ressources[k] || 0;
+    });
+  } catch (e) {}
+  const pvPct = Math.round((h.pv / Math.max(1, st.pvMax)) * 100);
+  const dLab = diff ? `Difficulté : ${diff.icone} ${diff.court || diff.nom}` : "Difficulté : Normal";
+  box.innerHTML = `<div class="melvor-panel w-full p-4 space-y-3" style="max-width:360px">
+    <div class="border-b border-slate-700 pb-2 text-center">
+      <h3 class="text-sm font-bold text-amber-400">${biome.icone} ${biome.nom}</h3>
+      <div class="text-[11px] text-slate-400 mt-0.5">${dLab}</div>
+    </div>
+    <div class="melvor-card px-3 py-2 text-[11px] leading-relaxed text-slate-300">
+      ${rec ? rec + "<br>" : ""}❤️ PV : <b class="${pvPct < 50 ? "text-rose-400" : "text-emerald-400"}">${h.pv} / ${st.pvMax}</b>${h.injuryTimer > 0 ? ` • <span class="text-rose-400">🩸 Blessure grave</span>` : ""}${pots ? ` • 🧪 ${pots} soins` : ""}
+    </div>
+    <div class="space-y-2">
+      <button type="button" data-xl="go" class="ui-btn w-full text-left px-3 py-2.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 rounded-lg">
+        <span class="block text-xs font-bold text-amber-200">⚔️ Partir maintenant</span>
+        <span class="block text-[11px] text-slate-400">Une expédition, puis retour au camp.</span>
+      </button>
+      <button type="button" data-xl="loop" class="ui-btn w-full text-left px-3 py-2.5 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 rounded-lg">
+        <span class="block text-xs font-bold text-emerald-300">🔁 Boucle d'expédition</span>
+        <span class="block text-[11px] text-slate-400">Ton héros repart tout seul à chaque fin d'expédition.</span>
+      </button>
+      <button type="button" data-xl="prep" class="ui-btn w-full text-left px-3 py-2.5 bg-slate-800/60 hover:bg-slate-700/60 border border-slate-600 rounded-lg">
+        <span class="block text-xs font-bold text-slate-200">🎒 Se préparer</span>
+        <span class="block text-[11px] text-slate-400">Garder cette destination et passer d'abord par l'équipement ou les potions.</span>
+      </button>
+    </div>
+  </div>`;
+  box.querySelectorAll("[data-xl]").forEach(b =>
+    b.addEventListener("click", () => {
+      const k = b.dataset.xl;
+      closeExpLaunch();
+      if (k === "prep") {
+        RetroAudio.cursor();
+        return;
+      }
+      state.expedition.autoLoop = k === "loop";
+      const al = document.getElementById("chk-exp-autoloop");
+      if (al) al.checked = state.expedition.autoLoop;
+      const r = document.getElementById("row-exp-stopmerch");
+      if (r) r.classList.toggle("is-off", !state.expedition.autoLoop);
+      const bs = document.getElementById("btn-exp-start");
+      if (bs) bs.click();
+    })
+  );
+}
+function closeExpLaunch() {
+  const b = document.getElementById("exp-launch-modal");
   if (b) b.remove();
 }
 
@@ -86969,6 +87056,7 @@ const PATCH_NOTES = [
       "⚒️ Nouvel écran de Forge : les recettes en grandes icônes rangées par niveau, avec une pastille verte quand tu peux les fabriquer. Clique sur une recette : l'objet s'affiche en grand avec sa fourchette de stats, ses composants (stock / besoin) et le bouton Fabriquer. L'objet travaillé s'affiche sur l'enclume.",
       "⚗️ Nouvel écran d'Alchimie : toutes les potions en grandes icônes avec ton stock. Clique sur une potion pour voir son effet en pastilles (ATQ +40 %, ⏱ 90 s…) et ses ingrédients en icônes. Les fioles affichent leurs vrais dégâts par seconde, calculés avec ton Esprit.",
       "👑 Icônes corrigées : les couronnes et les heaumes cornus s'affichent enfin correctement dans la Forge et l'inventaire.",
+      "🗺️ Nouvelle fenêtre de départ : quand tu choisis une difficulté, elle rappelle le niveau et le BP conseillés, tes PV et tes soins, puis te propose de partir maintenant, de lancer la boucle d'expédition, ou de te préparer d'abord.",
       "⌨️ Échap ferme la fenêtre ouverte (sélecteur d'équipement, fiches, guides, marchand, coffre…). Sans fenêtre ouverte, il ouvre toujours le menu.",
       "🛡️ Correction : un gros coup porté à un ennemi presque mort qui venait de lever son bouclier entame maintenant tout le bouclier (les dégâts n'étaient plus comptés au-delà des derniers PV). Merci Awenta !",
       "🎒 Le sac n'affiche plus de barre de défilement quand tous tes objets tiennent à l'écran.",
