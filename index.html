@@ -8289,7 +8289,16 @@ html.th-parch .melvor-card {
   --color-violet-900: #ddd6fe;
   --color-violet-950: #ede9fe;
   --color-purple-900: #e9d5ff;
+  --color-purple-950: #f3e8ff;
   --color-fuchsia-900: #f5d0fe;
+  --color-fuchsia-950: #fdf4ff;
+  --color-green-950: #dcfce7;
+  --color-yellow-950: #fefce8;
+  --color-teal-950: #ccfbf1;
+  --color-blue-950: #dbeafe;
+  --color-orange-950: #ffedd5;
+  --color-lime-950: #ecfccb;
+  --color-pink-950: #fce7f3;
   --color-indigo-900: #c7d2fe;
   --color-indigo-950: #e0e7ff;
   --color-blue-900: #bfdbfe;
@@ -87093,6 +87102,8 @@ const PATCH_NOTES = [
       "🌌 Sanctuaire des Étoiles plus clair : un menu sous la scène (Artisanat / Le ciel étoilé) explique chaque lieu, les boutons de la scène sont plus gros, et le contenu ouvert (Longue-vue, Observatoire…) s'affiche tout de suite avec un bouton Fermer. Une pastille signale les présages à suivre.",
       "🖱️ Correction : les boutons posés sur les décors (Sanctuaire, carte…) perdaient le clic quand on ne visait pas pile le centre : le bouton sautait à côté au moment de l'appui.",
       "🧪 Équilibrage : on ne peut plus avoir tous ses élixirs actifs en même temps. 2 emplacements d'élixirs (+1 avec l'Alchimie niveau 50, +1 pour l'Alchimiste) : l'IA boit les plus forts, et un élixir qui se termine est renouvelé.",
+      "⚔️ Fin de jeu : les gardiens déjà vaincus (Sphinx, Oiseau de Glace, Léviathan) ne relancent plus leur dialogue à chaque rencontre, et ne mettent plus le combat en pause pendant le farm. Merci _bobylee_ !",
+      "🎨 Thème parchemin : la pastille « Maître » de la Forge Étoilée (et les autres pastilles violettes, roses, orange…) est de nouveau lisible. Merci _bobylee_ !",
       "⌨️ Échap ferme la fenêtre ouverte (sélecteur d'équipement, fiches, guides, marchand, coffre…). Sans fenêtre ouverte, il ouvre toujours le menu.",
       "🛡️ Correction : un gros coup porté à un ennemi presque mort qui venait de lever son bouclier entame maintenant tout le bouclier (les dégâts n'étaient plus comptés au-delà des derniers PV). Merci Awenta !",
       "🎒 Le sac n'affiche plus de barre de défilement quand tous tes objets tiennent à l'écran.",
@@ -102543,6 +102554,15 @@ function vdBigIntro(c, tpl) {
     k = tpl.spriteType,
     first = !(V.seenG || (V.seenG = {}))[k];
   V.seenG[k] = 1;
+  // déjà rencontré (fin de jeu, farm) : plus de dialogue qui met le combat en pause, juste une ligne au journal
+  if (!first) {
+    const nm = { vd_sphinx: "Le Sphinx", vd_bird: "L'Oiseau de Glace", vd_kraken: "Le Léviathan" }[k];
+    if (nm)
+      try {
+        addExpLog(`⚔️ ${nm} se dresse à nouveau devant toi !`, "text-fuchsia-300 font-semibold");
+      } catch (e) {}
+    return;
+  }
   const L = {
     vd_sphinx: first
       ? [
