@@ -10347,6 +10347,18 @@ try {
         </div>
       </div>
       <div class="opt-sec">
+        <div class="opt-lbl">⏱️ Temps de jeu</div>
+        <div id="opt-temps"></div>
+      </div>
+      <div class="opt-sec">
+        <div class="opt-lbl">❤️ Communauté & soutien</div>
+        <div class="opt-grid">
+          <button type="button" class="opt-btn ui-btn" data-opt="discord"><span>💬</span>Discord</button>
+          <button type="button" class="opt-btn ui-btn" data-opt="insta"><span>📸</span>Instagram</button>
+          <button type="button" class="opt-btn ui-btn opt-sup" data-opt="kofi"><span>☕</span>Soutenir le jeu</button>
+        </div>
+      </div>
+      <div class="opt-sec">
         <div class="opt-lbl">📚 Infos</div>
         <div class="opt-grid">
           <button type="button" class="opt-btn ui-btn" data-opt="patch"><span>📜</span>Notes de mise à jour</button>
@@ -74669,6 +74681,9 @@ function updateGlobalHUD() {
 /* PROGRESSION HORS-LIGNE & ONGLET EN ARRIÈRE-PLAN (métiers, travailleurs, régénération) */
 const OFFLINE_CAP_SEC = 12 * 3600;
 function catchUp(seconds, reason) {
+  try {
+    tpsState().absence += Math.max(0, seconds || 0);
+  } catch (e) {}
   const capSec = OFFLINE_CAP_SEC + getCampBonus().offline * 3600;
   seconds = Math.min(capSec, Math.max(0, seconds));
   if (seconds < 5 || !state.started) return;
@@ -75561,6 +75576,169 @@ function renderAchievementsView() {
 }
 
 /* 14. BOUCLE TEMPS RÉEL (CAMPEMENT, PARALLAXE, RÉGÉNÉRATION 1H, MÉTIERS) */
+/* ---------- Temps de jeu ----------
+   state.temps = { jeu: secondes jeu ouvert, absence: secondes rattrapées hors ligne (idle),
+                   depuis: "debut" ou "1.87" (sauvegarde plus ancienne : compté seulement depuis la 1.87),
+                   chap: { n: { jeu, total } } au moment où chaque chapitre de l'Acte I est terminé } */
+function tpsState() {
+  if (!state.temps || typeof state.temps !== "object") {
+    const old = !!(state.started && ((state.hero && state.hero.niveau > 1) || (state.mq && state.mq.done && state.mq.done.length)));
+    state.temps = { jeu: 0, absence: 0, depuis: old ? "1.87" : "debut", chap: {} };
+  }
+  const T = state.temps;
+  T.jeu = +T.jeu || 0;
+  T.absence = +T.absence || 0;
+  T.chap = T.chap || {};
+  return T;
+}
+function fmtDuree(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const j = Math.floor(sec / 86400),
+    h = Math.floor((sec % 86400) / 3600),
+    m = Math.floor((sec % 3600) / 60);
+  if (j) return `${j} j ${h} h`;
+  if (h) return `${h} h ${String(m).padStart(2, "0")} min`;
+  if (m) return `${m} min`;
+  return "< 1 min";
+}
+function renderTempsJeu() {
+  const el = document.getElementById("opt-temps");
+  if (!el) return;
+  const T = tpsState(),
+    tot = T.jeu + T.absence;
+  const chs = Object.keys(T.chap)
+    .map(Number)
+    .sort((a, b) => a - b);
+  el.innerHTML = `<div class="opt-tps">
+      <div><span>🎮 En jeu</span><b>${fmtDuree(T.jeu)}</b></div>
+      <div><span>🌙 Hors ligne (idle)</span><b>${fmtDuree(T.absence)}</b></div>
+      <div class="tot"><span>⏱️ Total</span><b>${fmtDuree(tot)}</b></div>
+    </div>
+    ${
+      chs.length
+        ? `<div class="opt-tps-ch">${chs.map(n => `<span>Chap. ${n} terminé à <b>${fmtDuree(T.chap[n].total)}</b></span>`).join("")}</div>`
+        : ""
+    }
+    ${T.depuis === "1.87" ? `<div class="opt-tps-note">Sauvegarde créée avant la 1.87 : le temps est compté depuis cette mise à jour.</div>` : ""}`;
+}
+
+// ===== Soutien / communauté (1.87) =====
+const LUM_LINKS = {
+  kofi: "https://ko-fi.com/lumenia/goal?g=0",
+  discord: "https://discord.gg/xCN5N9BGCD",
+  insta: "https://www.instagram.com/lumeniagame",
+};
+const SUP_FIRST = 7200, // 2 h de jeu
+  SUP_LATER = 5 * 3600; // « Plus tard » : on repropose 5 h plus tard
+function lumOpenLink(k) {
+  const u = LUM_LINKS[k];
+  if (!u) return;
+  try {
+    window.open(u, "_blank", "noopener");
+  } catch (e) {
+    location.href = u;
+  }
+}
+function supState() {
+  if (!state.soutien || typeof state.soutien !== "object") state.soutien = { next: SUP_FIRST, off: false };
+  return state.soutien;
+}
+function supCanShow() {
+  if (!state.started || document.hidden) return false;
+  const sg = document.getElementById("screen-game");
+  if (!sg || sg.classList.contains("hidden")) return false;
+  if (document.getElementById("sup-modal")) return false;
+  // pas pendant un combat de boss
+  const c = state.expedition && state.expedition.combat;
+  if (c && c.en && (c.en.boss || c.en.guardian)) return false;
+  // pas par-dessus une autre fenêtre
+  const W = innerWidth,
+    H = innerHeight;
+  for (const el of document.body.children) {
+    if (el.tagName === "SCRIPT" || el.tagName === "STYLE" || (el.id && el.id.indexOf("screen-") === 0)) continue;
+    const cs = getComputedStyle(el);
+    if (cs.position !== "fixed" || cs.display === "none" || cs.visibility === "hidden" || el.classList.contains("hidden")) continue;
+    if ((parseInt(cs.zIndex, 10) || 0) < 40) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width >= W * 0.9 && r.height >= H * 0.9) return false;
+  }
+  if (document.body.classList.contains("pk-open")) return false;
+  return true;
+}
+function supTick() {
+  try {
+    const S = supState();
+    if (S.off) return;
+    if (tpsState().jeu < S.next) return;
+    if (!supCanShow()) return;
+    openSupportPopup();
+  } catch (e) {}
+}
+function closeSupportPopup(mode) {
+  const m = document.getElementById("sup-modal");
+  if (m) m.remove();
+  const S = supState();
+  if (mode === "off") S.off = true;
+  else if (mode === "later") S.next = tpsState().jeu + SUP_LATER;
+  try {
+    saveGame();
+  } catch (e) {}
+}
+function openSupportPopup() {
+  if (document.getElementById("sup-modal")) return;
+  const S = supState();
+  // en cas de fermeture brutale, on ne la remontre pas tout de suite
+  S.next = tpsState().jeu + SUP_LATER;
+  const h = Math.max(2, Math.floor(tpsState().jeu / 3600));
+  const m = document.createElement("div");
+  m.id = "sup-modal";
+  m.style.cssText = "position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px";
+  m.innerHTML = `<div class="melvor-panel w-full p-4 space-y-3" style="max-width:360px">
+ <div class="text-center border-b border-slate-700 pb-2">
+  <canvas id="sup-cv" width="34" height="30" style="width:68px;height:60px;image-rendering:pixelated;display:block;margin:0 auto 4px"></canvas>
+  <h3 class="font-bold text-amber-400" style="font-size:15px">Déjà ${h} heures d'aventure !</h3>
+ </div>
+ <div style="font-size:12.5px;line-height:1.5;color:#cbd5e1">
+  Merci de jouer à <b>LUMENIA</b> ✨<br>
+  Le jeu est développé par <b>une seule personne</b>, gratuitement et sans publicité. Si tu l'aimes, tu peux m'aider à le faire grandir — et à l'emmener jusqu'à <b>Steam</b> !
+ </div>
+ <button type="button" data-sup="kofi" class="ui-btn w-full rounded-lg font-bold" style="padding:9px 10px;font-size:13px;background:linear-gradient(#f59e0b33,#f59e0b22);border:1px solid #f59e0bcc;color:#fde68a">☕ Soutenir LUMENIA</button>
+ <div style="font-size:10.5px;color:#94a3b8;text-align:center;margin-top:-2px">Paiement sécurisé par carte ou PayPal · même 1 € aide énormément</div>
+ <div class="grid grid-cols-2 gap-2">
+  <button type="button" data-sup="discord" class="ui-btn rounded-lg font-bold" style="padding:7px;font-size:12px;background:#5865f222;border:1px solid #5865f2aa;color:#c7d2fe">💬 Discord</button>
+  <button type="button" data-sup="insta" class="ui-btn rounded-lg font-bold" style="padding:7px;font-size:12px;background:#e1306c22;border:1px solid #e1306caa;color:#fbcfe8">📸 Instagram</button>
+ </div>
+ <div class="flex justify-between pt-1" style="font-size:11px">
+  <button type="button" data-sup="off" class="ui-btn" style="color:#94a3b8;padding:4px 6px">Ne plus afficher</button>
+  <button type="button" data-sup="later" class="ui-btn rounded" style="color:#cbd5e1;padding:4px 10px;border:1px solid #475569">Plus tard</button>
+ </div></div>`;
+  document.body.appendChild(m);
+  m.addEventListener("click", e => {
+    if (e.target === m) return closeSupportPopup("later");
+    const b = e.target.closest("[data-sup]");
+    if (!b) return;
+    const k = b.dataset.sup;
+    if (k === "later" || k === "off") return closeSupportPopup(k);
+    lumOpenLink(k);
+    if (k === "kofi") closeSupportPopup("off"); // il a cliqué sur Soutenir : on ne redemande plus
+  });
+  const x = m.querySelector("#sup-cv").getContext("2d");
+  const HRT = ["..1111....1111..", ".133331..133331.", "13442331133344231", "13422333333333331", "13333333333333331", ".133333333333331.", "..1333333333331..", "...13333333331...", "....133333331....", ".....1333331.....", "......13331......", ".......131.......", "........1........"];
+  const C = { 1: "#3f0a12", 2: "#ffffff", 3: "#dc2626", 4: "#f87171" };
+  HRT.forEach((r, j) =>
+    [...r].forEach((c, i) => {
+      if (C[c]) {
+        x.fillStyle = C[c];
+        x.fillRect(i * 2, 2 + j * 2, 2, 2);
+      }
+    })
+  );
+  try {
+    RetroAudio.confirm();
+  } catch (e) {}
+}
+setInterval(supTick, 15000);
+
 function gameLoop(now) {
   const dt = Math.min(0.25, (now - lastTick) / 1000);
   lastTick = now;
@@ -75582,6 +75760,9 @@ function gameLoop(now) {
     requestAnimationFrame(gameLoop);
     return;
   }
+
+  // temps de jeu (la boucle s'arrête quand l'onglet est caché : seul le temps réellement ouvert compte)
+  tpsState().jeu += dt;
 
   // Décompte de la Blessure Grave (5 minutes)
   if (state.hero.injuryTimer > 0) {
@@ -87104,6 +87285,8 @@ const PATCH_NOTES = [
       "🧪 Équilibrage : on ne peut plus avoir tous ses élixirs actifs en même temps. 2 emplacements d'élixirs (+1 avec l'Alchimie niveau 50, +1 pour l'Alchimiste) : l'IA boit les plus forts, et un élixir qui se termine est renouvelé.",
       "⚔️ Fin de jeu : les gardiens déjà vaincus (Sphinx, Oiseau de Glace, Léviathan) ne relancent plus leur dialogue à chaque rencontre, et ne mettent plus le combat en pause pendant le farm. Merci _bobylee_ !",
       "🎨 Thème parchemin : la pastille « Maître » de la Forge Étoilée (et les autres pastilles violettes, roses, orange…) est de nouveau lisible. Merci _bobylee_ !",
+      "⏱️ Nouveau : ton temps de jeu dans le menu Options (en jeu, hors ligne et total), avec le moment où tu as terminé chaque chapitre de l'Acte I. Les anciennes sauvegardes commencent à compter à partir de la 1.87.",
+      "❤️ Nouveau : une section Communauté & soutien dans le menu Options, avec le Discord, l'Instagram et la page Ko-fi pour soutenir le jeu. Un petit message te la propose une fois après 2 h de jeu (tu peux le désactiver).",
       "⌨️ Échap ferme la fenêtre ouverte (sélecteur d'équipement, fiches, guides, marchand, coffre…). Sans fenêtre ouverte, il ouvre toujours le menu.",
       "🛡️ Correction : un gros coup porté à un ennemi presque mort qui venait de lever son bouclier entame maintenant tout le bouclier (les dégâts n'étaient plus comptés au-delà des derniers PV). Merci Awenta !",
       "🎒 Le sac n'affiche plus de barre de défilement quand tous tes objets tiennent à l'écran.",
@@ -95442,6 +95625,9 @@ window.addEventListener("DOMContentLoaded", () => {
       g("opt-chk-sfx").checked = g("chk-vol-sfx").checked;
       g("opt-slot").textContent = "· emplacement N°" + currentSlot;
       try {
+        renderTempsJeu();
+      } catch (e) {}
+      try {
         mobMenu(false);
       } catch (e) {}
     }
@@ -95490,6 +95676,7 @@ window.addEventListener("DOMContentLoaded", () => {
       else if (k === "slots") click("#btn-switch-slot");
       else if (k === "io") click("#btn-open-io");
       else if (k === "patch") click("#btn-open-patch");
+      else if (k === "kofi" || k === "discord" || k === "insta") lumOpenLink(k);
       else if (k === "tuto") click('.sb-tools [data-nav="tuto"]');
       else if (k === "config") click("[data-open-config]");
       else if (k === "reset") click("#btn-nav-new-game");
@@ -96832,6 +97019,12 @@ function mqComplete(s, silent) {
   const m = state.mq;
   mqGive(s.rw, silent);
   m.done.push(s.id);
+  // chapitre terminé : on note le temps de jeu à ce moment-là
+  try {
+    const T = tpsState();
+    if (s.ch && !T.chap[s.ch] && MQ_STEPS.filter(x => x.ch === s.ch).every(x => m.done.includes(x.id)))
+      T.chap[s.ch] = { jeu: Math.round(T.jeu), total: Math.round(T.jeu + T.absence) };
+  } catch (e) {}
   (s.unlockClaim || []).forEach(f => {
     m.open[f] = 1;
   });
@@ -126891,6 +127084,22 @@ div.auto-row {
 #ai-potion-prio:empty {
   display: none;
 }
+
+/* Menu Options : temps de jeu */
+.opt-tps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.opt-tps > div { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; border-radius: 8px; background: var(--color-slate-900); border: 1px solid var(--color-slate-700); }
+.opt-tps span { font-size: 10.5px; color: var(--color-slate-400); }
+.opt-tps b { font-size: 13px; color: var(--color-slate-100); font-variant-numeric: tabular-nums; }
+.opt-tps .tot { border-color: var(--color-amber-400, #fbbf24); }
+.opt-tps .tot b { color: var(--color-amber-300, #fcd34d); }
+.opt-tps-ch { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 10.5px; color: var(--color-slate-400); }
+.opt-tps-ch b { color: var(--color-slate-200); }
+.opt-tps-note { margin-top: 6px; font-size: 10.5px; color: var(--color-slate-500); font-style: italic; }
+@media (max-width: 420px) { .opt-tps { grid-template-columns: 1fr 1fr; } .opt-tps .tot { grid-column: span 2; } }
+
+/* bouton Soutenir (menu Options) */
+.opt-btn.opt-sup { border-color: #f59e0bcc; }
+html:not(.th-parch) .opt-btn.opt-sup { color: #fde68a; }
 
 </style>
 <script>
