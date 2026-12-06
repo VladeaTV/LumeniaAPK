@@ -3596,14 +3596,18 @@ img.pixelated {
 .ui-btn {
   transition:
     transform 0.08s ease,
+    translate 0.08s ease,
     background-color 0.15s ease,
     border-color 0.15s ease,
     opacity 0.15s ease;
   cursor: pointer;
 }
 
+/* effet d'appui : « translate » s'ajoute au transform du bouton au lieu de le remplacer.
+   Avant, un bouton centré avec translate(-50%,-50%) (boutons du Sanctuaire, de la carte…)
+   sautait d'une demi-largeur à l'appui : le relâchement tombait à côté et le clic était perdu. */
 .ui-btn:active:not(:disabled) {
-  transform: translateY(1px);
+  translate: 0 1px;
 }
 
 .ui-btn:disabled {
@@ -9915,7 +9919,7 @@ try {
                     <div class="auto-row auto-col"><span class="auto-txt"><b>Boire une potion sous <span id="ai-potion-lbl" class="auto-val">42</span> % de PV</b><small>Plus le seuil est haut, plus l'IA se soigne tôt.</small></span><input id="rng-ai-potion" type="range" min="10" max="80" step="1" value="42" class="w-full accent-emerald-400" /></div>
                     <div class="auto-row auto-col"><span class="auto-txt"><b>Potion à boire</b><small>« Automatique » prend la plus petite potion qui suffit, pour ne pas gâcher les grandes.</small></span><select id="sel-ai-potion" class="auto-sel"></select></div>
                     <div id="ai-potion-prio" class="space-y-1.5"></div>
-                    <div class="auto-row auto-col"><span class="auto-txt"><b>Élixirs et fioles</b><small>Bus avant le combat sans perdre de tour, ils durent d'un combat à l'autre. L'Alchimiste lance aussi ses fioles.</small></span><select id="sel-ai-elixirs" class="auto-sel"><option value="boss">⭐ Contre les élites, gardiens et boss</option><option value="always">♾️ À chaque combat</option><option value="off">🚫 Jamais (à la main seulement)</option></select></div>
+                    <div class="auto-row auto-col"><span class="auto-txt"><b>Élixirs et fioles</b><small>Bus avant le combat sans perdre de tour, ils durent d'un combat à l'autre. 2 actifs à la fois (+1 avec l'Alchimie niv. 50, +1 pour l'Alchimiste) : l'IA prend les plus forts. L'Alchimiste lance aussi ses fioles.</small></span><select id="sel-ai-elixirs" class="auto-sel"><option value="boss">⭐ Contre les élites, gardiens et boss</option><option value="always">♾️ À chaque combat</option><option value="off">🚫 Jamais (à la main seulement)</option></select></div>
                   </section>
                   <section class="melvor-card p-3 space-y-1">
                     <h4 class="auto-h">🌗 Affichage</h4>
@@ -63138,6 +63142,21 @@ function triggerPunitiveDefeat(enemyName, enemyObj) {
 function elxOk(en, mode) {
   return mode === "always" || (mode === "boss" && !!(en && (en.boss || en.guardian || en.elite)));
 }
+/* Emplacements d'élixirs : on ne peut pas avoir tous ses élixirs actifs en même temps.
+   2 de base, +1 avec l'Alchimie niveau 50, +1 pour l'Alchimiste (son métier). */
+const ELX_ALCH_LVL = 50;
+function elxSlots() {
+  let n = 2;
+  try {
+    if ((state.metiers.alchimie.niveau || 1) >= ELX_ALCH_LVL) n++;
+  } catch (e) {}
+  if (state.hero.classe === "alchimiste") n++;
+  return n;
+}
+function elxActive(c) {
+  const L = (c && c.buffs) || state.expedition.potBuffs || [];
+  return L.filter(b => b.pot && b.left > 0);
+}
 function elxBuffList() {
   const best = {};
   Object.entries(UNIVERS_CONFIG.ressources).forEach(([id, r]) => {
@@ -63179,14 +63198,19 @@ function elxCombatStart(c) {
   const mode = (X.ai && X.ai.elixirs) || "boss";
   if (!elxOk(c.enemy, mode)) return;
   const stats = getHeroTotalStats(),
-    drunk = [];
-  elxBuffList().forEach(({ id, p }) => {
-    const cur = c.buffs.find(b => b.id === p.id);
-    if (cur && cur.left > 8) return;
-    state.ressources[id]--;
-    elxPush(c, p, stats);
-    drunk.push(`${p.icon} ${(UNIVERS_CONFIG.ressources[id] || {}).nom}`);
-  });
+    drunk = [],
+    slots = elxSlots();
+  elxBuffList()
+    .sort((a, b) => b.score - a.score)
+    .forEach(({ id, p }) => {
+      const cur = c.buffs.find(b => b.id === p.id);
+      if (cur && cur.left > 8) return;
+      // un élixir qui se termine se renouvelle ; sinon il faut un emplacement libre
+      if (!cur && elxActive(c).length >= slots) return;
+      state.ressources[id]--;
+      elxPush(c, p, stats);
+      drunk.push(`${p.icon} ${(UNIVERS_CONFIG.ressources[id] || {}).nom}`);
+    });
   if (drunk.length) {
     addExpLog(`🧪 Avant le combat : ${drunk.join(", ")}.`, "text-amber-300");
     addCanvasFloat("hero", "🧪 Élixirs", "#fde047");
@@ -63597,6 +63621,10 @@ function executePlayerCombatAction(action, arg) {
             : null));
     if (!pot || (state.ressources[arg] || 0) <= 0) return;
     if (pot.alch && state.hero.classe !== "alchimiste") return;
+    if (pot.kind === "buff" && !combat.buffs?.some(b => b.id === pot.id) && elxActive(combat).length >= elxSlots()) {
+      showToast(`🧪 Emplacements d'élixirs pleins (${elxSlots()}/${elxSlots()}). Attends qu'un élixir se dissipe.`);
+      return;
+    }
     combat.turn = "BUSY";
     combat.atb = 0;
     state.ressources[arg]--;
@@ -65351,20 +65379,25 @@ function openCampChest(info) {
   );
   const glow = best.o >= 2 ? CHEST_RCOL[best.r] : "#fde68a";
   const rows = [];
+  // couleurs du texte selon le thème : encre foncée sur parchemin, teintes claires en thème sombre
+  const parch = document.documentElement.classList.contains("th-parch");
+  const TXT = parch ? "#3b2412" : "#e2e8f0",
+    GOLDT = parch ? "#8a5a00" : "#fde047",
+    RCOL = parch ? CHEST_TCOL : CHEST_RCOL;
   info.res.forEach(([id, q]) => {
     const r = UNIVERS_CONFIG.ressources[id];
-    if (r) rows.push({ html: `${r.icone || ""} ${r.nom}`, q: "×" + q, col: "#3b2412" });
+    if (r) rows.push({ html: `${r.icone || ""} ${r.nom}`, q: "×" + q, col: TXT });
   });
-  if (info.gold > 0) rows.push({ html: `<i class=pxi-or></i> Or`, q: "+" + info.gold.toLocaleString("fr-FR"), col: "#8a5a00" });
+  if (info.gold > 0) rows.push({ html: `<i class=pxi-or></i> Or`, q: "+" + info.gold.toLocaleString("fr-FR"), col: GOLDT });
   info.gear.forEach(g => {
     let ic = "⚔️";
     try {
       ic = eqIco(g) || ic;
     } catch (e) {}
     const rr = UNIVERS_CONFIG.raretes[g.rarete];
-    rows.push({ html: `${ic} ${g.nom}`, q: rr ? rr.nom : "", col: CHEST_TCOL[g.rarete] || "#3b2412" });
+    rows.push({ html: `${ic} ${g.nom}`, q: rr ? rr.nom : "", col: RCOL[g.rarete] || TXT });
   });
-  (info.extra || []).forEach(x => rows.push({ html: x, q: "", col: "#86198f" }));
+  (info.extra || []).forEach(x => rows.push({ html: x, q: "", col: parch ? "#86198f" : "#f0abfc" }));
   box.className = "fixed inset-0 z-[80] flex items-center justify-center p-3 bg-black/70";
   box.style.cssText = "";
   box.innerHTML = `<div class="melvor-panel w-full p-4 space-y-2" style="max-width:340px">
@@ -65373,7 +65406,7 @@ function openCampChest(info) {
       <div class="text-[11px] text-slate-400 mt-0.5">${info.nom || ""}${info.chef ? " — " + info.chef + " vaincu" : ""}</div>
     </div>
     <canvas id="camp-chest-cv" width="200" height="120" style="display:block;margin:2px auto 0;width:200px;height:120px;image-rendering:pixelated"></canvas>
-    <div id="camp-chest-rows" class="space-y-1" style="min-height:20px"></div>
+    <div id="camp-chest-rows" class="space-y-1 pr-1" style="min-height:20px;max-height:44vh;overflow-y:auto"></div>
     <button id="camp-chest-ok" type="button" class="ui-btn w-full px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 rounded-lg text-xs font-bold text-amber-200" style="opacity:.35">Récupérer le butin</button>
   </div>`;
   const list = box.querySelector("#camp-chest-rows");
@@ -87058,6 +87091,8 @@ const PATCH_NOTES = [
       "👑 Icônes corrigées : les couronnes et les heaumes cornus s'affichent enfin correctement dans la Forge et l'inventaire.",
       "🗺️ Nouvelle fenêtre de départ : quand tu choisis une difficulté, elle rappelle le niveau et le BP conseillés, tes PV et tes soins, puis te propose de partir maintenant, de lancer la boucle d'expédition, ou de te préparer d'abord.",
       "🌌 Sanctuaire des Étoiles plus clair : un menu sous la scène (Artisanat / Le ciel étoilé) explique chaque lieu, les boutons de la scène sont plus gros, et le contenu ouvert (Longue-vue, Observatoire…) s'affiche tout de suite avec un bouton Fermer. Une pastille signale les présages à suivre.",
+      "🖱️ Correction : les boutons posés sur les décors (Sanctuaire, carte…) perdaient le clic quand on ne visait pas pile le centre : le bouton sautait à côté au moment de l'appui.",
+      "🧪 Équilibrage : on ne peut plus avoir tous ses élixirs actifs en même temps. 2 emplacements d'élixirs (+1 avec l'Alchimie niveau 50, +1 pour l'Alchimiste) : l'IA boit les plus forts, et un élixir qui se termine est renouvelé.",
       "⌨️ Échap ferme la fenêtre ouverte (sélecteur d'équipement, fiches, guides, marchand, coffre…). Sans fenêtre ouverte, il ouvre toujours le menu.",
       "🛡️ Correction : un gros coup porté à un ennemi presque mort qui venait de lever son bouclier entame maintenant tout le bouclier (les dégâts n'étaient plus comptés au-delà des derniers PV). Merci Awenta !",
       "🎒 Le sac n'affiche plus de barre de défilement quand tous tes objets tiennent à l'écran.",
