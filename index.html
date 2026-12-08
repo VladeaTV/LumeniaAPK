@@ -74544,7 +74544,7 @@ function updateGlobalHUD() {
       tt.classList.toggle("hidden", !ti);
       tt.classList.toggle("title-rainbow", !!(ti && ti.rainbow));
       tt.classList.toggle("title-divine", !!(ti && ti.divine));
-      tt.textContent = ti ? `« ${ti.nom} »` : "";
+      tt.textContent = ti ? `« ${titreNom(ti)} »` : "";
     }
   } catch (e) {}
   try {
@@ -75200,6 +75200,7 @@ const TITRES = [
     id: "elu",
     icon: "🌟",
     nom: "Élu des Déesses",
+    nomF: "Élue des Déesses",
     desc: "Terminer le Sanctuaire des Étoiles (chapitre 5) de la quête de Lumenia.",
     cur: () => (state.mq && (state.mq.fin || (state.mq.done || []).includes("5.6")) ? 1 : 0),
     target: 1,
@@ -75208,6 +75209,7 @@ const TITRES = [
     id: "bucheron",
     icon: "🪓",
     nom: "le Bûcheron",
+    nomF: "la Bûcheronne",
     desc: "Atteindre le niveau 25 de Bûcheron.",
     cur: () => buchState().niveau,
     target: 25,
@@ -75216,6 +75218,7 @@ const TITRES = [
     id: "ebeniste",
     icon: "🪚",
     nom: "Maître Ébéniste",
+    nomF: "Maîtresse Ébéniste",
     desc: "Fabriquer 15 meubles à la Menuiserie.",
     cur: () => campMeublesCount(),
     target: 15,
@@ -75224,6 +75227,7 @@ const TITRES = [
     id: "chatelain",
     icon: "🏰",
     nom: "Châtelain",
+    nomF: "Châtelaine",
     desc: "Faire évoluer le campement jusqu'au Château.",
     cur: () => campFoyerLvl(),
     target: 7,
@@ -75232,6 +75236,7 @@ const TITRES = [
     id: "astral",
     icon: "🌌",
     nom: "Seigneur Astral",
+    nomF: "Dame Astrale",
     desc: "Élever la Citadelle Astrale.",
     cur: () => campFoyerLvl(),
     target: 8,
@@ -75240,6 +75245,7 @@ const TITRES = [
     id: "erudit",
     icon: "📖",
     nom: "Érudit des Monstres",
+    nomF: "Érudite des Monstres",
     desc: "Découvrir 50 % du Codex des monstres.",
     cur: () => codexPct(),
     target: 50,
@@ -75264,6 +75270,7 @@ const TITRES = [
     id: "gardiens",
     icon: "🗝️",
     nom: "Chasseur de Gardiens",
+    nomF: "Chasseuse de Gardiens",
     desc: "Vaincre chaque gardien des chemins alternatifs.",
     cur: () => {
       const g = UNIVERS_CONFIG.biomes.flatMap(b => (b.chemins || []).map(c => c.gardien)).filter(Boolean);
@@ -75276,6 +75283,7 @@ const TITRES = [
     id: "tueurmage",
     icon: "🔮",
     nom: "Tueur de Mage",
+    nomF: "Tueuse de Mage",
     desc: "Vaincre Malakor 5 fois.",
     cur: () => killed("boss_malakor"),
     target: 5,
@@ -75284,6 +75292,7 @@ const TITRES = [
     id: "tete",
     icon: "💀",
     nom: "Porteur de la Tête",
+    nomF: "Porteuse de la Tête",
     desc: "Obtenir une Tête de Malakor (butin très rare).",
     cur: () => state.tetesMalakor || 0,
     target: 1,
@@ -75292,6 +75301,7 @@ const TITRES = [
     id: "marchand",
     icon: "🛒",
     nom: "Ami des Marchands",
+    nomF: "Amie des Marchands",
     desc: "Acheter 25 articles au marchand ambulant.",
     cur: () => state.achatsMarchand || 0,
     target: 25,
@@ -75314,6 +75324,7 @@ const TITRES = [
     id: "panoplie",
     icon: "🛡️",
     nom: "Paré pour la Guerre",
+    nomF: "Parée pour la Guerre",
     desc: "Porter les 4 pièces d'une panoplie.",
     cur: () => {
       const i = getActiveSetInfo();
@@ -75325,6 +75336,7 @@ const TITRES = [
     id: "fortune",
     icon: "🪙",
     nom: "le Fortuné",
+    nomF: "la Fortunée",
     desc: "Posséder 10 millions d'Or en même temps.",
     cur: () => state.or,
     target: 10000000,
@@ -75333,6 +75345,7 @@ const TITRES = [
     id: "pionnier",
     icon: "🌈",
     nom: "Pionnier de l'Aurore",
+    nomF: "Pionnière de l'Aurore",
     desc: "Exclusif bêta : entrer le code Pionnier (Discord). Titre arc-en-ciel animé !",
     cur: () => (state.skinsPossedes && state.skinsPossedes.armure_pionnier ? 1 : 0),
     target: 1,
@@ -75352,6 +75365,12 @@ function titresState() {
   if (!state.titres.unlocked) state.titres.unlocked = {};
   return state.titres;
 }
+// nom du titre accordé au genre du héros
+function titreFem() {
+  const f = titresState().forme; // "auto" (selon le héros), "m" ou "f"
+  return f === "f" || (f !== "m" && !!state.hero && state.hero.genre === "femme");
+}
+const titreNom = t => (t && t.nomF && titreFem() ? t.nomF : t ? t.nom : "");
 const titreTarget = t => (typeof t.target === "function" ? t.target() : t.target);
 function titreActif() {
   const ts = titresState();
@@ -75372,9 +75391,9 @@ function checkTitres() {
     if (tg > 0 && v >= tg) {
       ts.unlocked[t.id] = Date.now();
       news++;
-      showToast(`🎖️ Titre débloqué : « ${t.nom} » !`);
+      showToast(`🎖️ Titre débloqué : « ${titreNom(t)} » !`);
       try {
-        addExpLog(`🎖️ TITRE : ${t.icon} « ${t.nom} »`, "text-amber-300 font-bold");
+        addExpLog(`🎖️ TITRE : ${t.icon} « ${titreNom(t)} »`, "text-amber-300 font-bold");
       } catch (e) {}
     }
   });
@@ -75390,7 +75409,17 @@ function renderTitresHtml() {
     n = Object.keys(ts.unlocked).length;
   return `<div class="melvor-panel p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="text-sm font-bold text-amber-300">🎖️ Titres (${n}/${TITRES.length})</h3><p class="text-[11px] text-slate-400">Des succès inédits qui débloquent un titre. Porte celui que tu préfères : il s'affiche à côté du nom de ton héros.</p></div>
-          ${ts.actif ? `<button type="button" data-titre="none" class="ui-btn px-3 py-1.5 rounded-lg text-[11px] bg-slate-800 border border-slate-600 text-slate-300">Retirer le titre</button>` : ""}</div>
+          <div class="flex flex-wrap items-center gap-2"><div class="flex items-center gap-1 text-[11px]"><span class="text-slate-400 mr-0.5">Accord :</span>${[
+            ["auto", "Auto"],
+            ["m", "Masculin"],
+            ["f", "Féminin"],
+          ]
+            .map(
+              ([v, l]) =>
+                `<button type="button" data-titre-forme="${v}" class="ui-btn px-2.5 py-1 rounded-lg border ${(ts.forme || "auto") === v ? "bg-amber-500/20 text-amber-300 border-amber-500/60" : "bg-slate-800 text-slate-300 border-slate-600"}">${l}</button>`
+            )
+            .join("")}</div>
+          ${ts.actif ? `<button type="button" data-titre="none" class="ui-btn px-3 py-1.5 rounded-lg text-[11px] bg-slate-800 border border-slate-600 text-slate-300">Retirer le titre</button>` : ""}</div></div>
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
           ${TITRES.map(t => {
             const ok = !!ts.unlocked[t.id],
@@ -75402,7 +75431,7 @@ function renderTitresHtml() {
             } catch (e) {}
             return `<div class="melvor-card p-3 space-y-1.5 ${on ? "ring-2 ring-amber-400" : ok ? "ring-1 ring-emerald-500/50" : ""}">
               <div class="flex items-center gap-2"><span class="text-xl ${ok ? "" : "grayscale opacity-50"}">${t.icon}</span>
-                <div class="min-w-0 flex-1"><div class="text-xs font-bold italic ${ok ? "text-amber-200" : "text-slate-400"}"><span class="${t.rainbow ? "title-rainbow" : t.divine ? "title-divine" : ""}">« ${t.nom} »</span></div><div class="text-[10px] text-slate-400">${t.desc}</div></div></div>
+                <div class="min-w-0 flex-1"><div class="text-xs font-bold italic ${ok ? "text-amber-200" : "text-slate-400"}"><span class="${t.rainbow ? "title-rainbow" : t.divine ? "title-divine" : ""}">« ${titreNom(t)} »</span></div><div class="text-[10px] text-slate-400">${t.desc}</div></div></div>
               <div class="h-1.5 bg-slate-900 rounded-full overflow-hidden"><div class="h-full ${ok ? "bg-emerald-400" : "bg-amber-500"}" style="width:${tg ? (v / tg) * 100 : 0}%"></div></div>
               <div class="flex items-center justify-between text-[10px]"><span class="text-slate-500 tabular-nums">${Math.floor(v).toLocaleString("fr-FR")} / ${tg.toLocaleString("fr-FR")}</span>
                 ${ok ? (on ? `<span class="text-amber-300 font-bold">✓ Porté</span>` : `<button type="button" data-titre="${t.id}" class="ui-btn px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white font-semibold">Porter</button>`) : `<span class="text-slate-600">🔒 Verrouillé</span>`}</div>
@@ -75530,6 +75559,15 @@ function renderAchievementsView() {
         renderAchievementsView();
       })
     );
+    el.querySelectorAll("[data-titre-forme]").forEach(b =>
+      b.addEventListener("click", () => {
+        RetroAudio.confirm();
+        titresState().forme = b.dataset.titreForme;
+        saveGame();
+        updateGlobalHUD();
+        renderAchievementsView();
+      })
+    );
     el.querySelectorAll("[data-titre]").forEach(b =>
       b.addEventListener("click", () => {
         RetroAudio.confirm();
@@ -75650,7 +75688,8 @@ function supCanShow() {
   if (document.getElementById("sup-modal")) return false;
   // pas pendant un combat de boss
   const c = state.expedition && state.expedition.combat;
-  if (c && c.en && (c.en.boss || c.en.guardian)) return false;
+  const en = c && (c.enemy || c.en);
+  if (en && (en.boss || en.guardian)) return false;
   // pas par-dessus une autre fenêtre
   const W = innerWidth,
     H = innerHeight;
@@ -87287,6 +87326,7 @@ const PATCH_NOTES = [
       "🎨 Thème parchemin : la pastille « Maître » de la Forge Étoilée (et les autres pastilles violettes, roses, orange…) est de nouveau lisible. Merci _bobylee_ !",
       "⏱️ Nouveau : ton temps de jeu dans le menu Options (en jeu, hors ligne et total), avec le moment où tu as terminé chaque chapitre de l'Acte I. Les anciennes sauvegardes commencent à compter à partir de la 1.87.",
       "❤️ Nouveau : une section Communauté & soutien dans le menu Options, avec le Discord, l'Instagram et la page Ko-fi pour soutenir le jeu. Un petit message te la propose une fois après 2 h de jeu (tu peux le désactiver).",
+      "🎖️ Les titres existent maintenant au masculin et au féminin (Élue des Déesses, la Bûcheronne, Châtelaine, Dame Astrale…). Ils suivent le genre de ton héros, ou la forme de ton choix (Succès › Titres › Accord). Les dialogues qui s'adressent à toi s'accordent aussi.",
       "⌨️ Échap ferme la fenêtre ouverte (sélecteur d'équipement, fiches, guides, marchand, coffre…). Sans fenêtre ouverte, il ouvre toujours le menu.",
       "🛡️ Correction : un gros coup porté à un ennemi presque mort qui venait de lever son bouclier entame maintenant tout le bouclier (les dégâts n'étaient plus comptés au-delà des derniers PV). Merci Awenta !",
       "🎒 Le sac n'affiche plus de barre de défilement quand tous tes objets tiennent à l'écran.",
@@ -96419,7 +96459,7 @@ const MQ_STEPS = [
       ["H", "D'ici, on voit le Néant. Il est toujours là, juste au-dessus de nous."],
       [
         "A",
-        "Mais tu n'es plus seul face à lui, Élu des Déesses. Une dernière épreuve t'attend, tout au fond de l'Abysse.",
+        "Mais tu n'es plus {seul|seule} face à lui, {Élu|Élue} des Déesses. Une dernière épreuve t'attend, tout au fond de l'Abysse.",
       ],
     ],
     rw: { couponsOr: 5, title: true, cape: true },
@@ -96924,6 +96964,7 @@ function mqFmt(t) {
   const g = mqGuideId() === "A" ? "Armine" : "Helia";
   return mqEsc(t)
     .replace(/\{nom\}/g, mqEsc(state.hero.nom || "héros"))
+    .replace(/\{([^{}|]*)\|([^{}|]*)\}/g, (_, m, f) => (state.hero && state.hero.genre === "femme" ? f : m))
     .replace(/\{G\}/g, g);
 }
 
@@ -96972,7 +97013,7 @@ function mqRewardTxt(r) {
     });
   if (r.forgeXp) a.push(`🔨 ${r.forgeXp} XP de Forge`);
   if (r.item) a.push(r.item === "maitre" ? "🟣 Équipement Maître" : "🔵 Équipement Rare");
-  if (r.title) a.push("🌟 Titre « Élu des Déesses »");
+  if (r.title) a.push(`🌟 Titre « ${state.hero && state.hero.genre === "femme" ? "Élue" : "Élu"} des Déesses »`);
   if (r.cape) a.push("🧥 Cape de l'Élu");
   return a.join(" • ");
 }
@@ -97057,11 +97098,11 @@ function mqClaim(silent, id) {
     if (s.id === "5.6")
       mqPush({
         k: "dlg",
-        title: "L'Élu des Déesses",
+        title: state.hero && state.hero.genre === "femme" ? "L'Élue des Déesses" : "L'Élu des Déesses",
         lines: [
           [
             "G",
-            "Tu portes désormais le titre d'Élu des Déesses, {nom}. Équipe-le dans les Succès, et ta Cape de l'Élu dans la Garde-robe.",
+            "Tu portes désormais le titre d'{Élu|Élue} des Déesses, {nom}. Équipe-le dans les Succès, et ta Cape de l'Élu dans la Garde-robe.",
           ],
           [
             "G",
@@ -97229,7 +97270,7 @@ function mqRodeurSpawn(biome) {
     };
     e.pv = e.pvMax;
     addExpLog(
-      `⚔️ Le Rôdeur de la Faille te barre la route. Cette fois, tu es prêt.`,
+      `⚔️ Le Rôdeur de la Faille te barre la route. Cette fois, tu es ${state.hero && state.hero.genre === "femme" ? "prête" : "prêt"}.`,
       "text-fuchsia-300 font-bold"
     );
     return e;
@@ -97476,7 +97517,7 @@ function mqMainHtml() {
           </div></div>`;
   });
   if (!act.length)
-    h += `<div class="melvor-card p-4 text-xs text-slate-300 border border-amber-400/40 space-y-2"><div>🌟 <b class="text-amber-300">Acte I terminé.</b> Tu es l'Élu des Déesses. La suite de l'histoire arrivera dans une prochaine mise à jour.</div>
+    h += `<div class="melvor-card p-4 text-xs text-slate-300 border border-amber-400/40 space-y-2"><div>🌟 <b class="text-amber-300">Acte I terminé.</b> Tu es ${state.hero && state.hero.genre === "femme" ? "l'Élue" : "l'Élu"} des Déesses. La suite de l'histoire arrivera dans une prochaine mise à jour.</div>
           <button type="button" data-mq-go="sanctuaire" class="ui-btn px-4 py-2 rounded-lg text-xs font-bold bg-indigo-700 hover:bg-indigo-600 text-white">🌌 Aller au Sanctuaire des Étoiles</button></div>`;
   const jr = MQ_STEPS.filter(x => m.done.includes(x.id));
   if (jr.length) {
@@ -101161,10 +101202,10 @@ function vdTick() {
 }
 function vdSistersIntro(c) {
   const lines = [
-    ["HELIA", "Alors tu es venu. Jusqu'ici. Jusqu'à nous."],
+    ["HELIA", "Alors tu es {venu|venue}. Jusqu'ici. Jusqu'à nous."],
     ["ARMINE", "Nous t'avons tout donné, et tu as tendu la main à Malakor."],
     ["HELIA", "Les Tours Dorées ne tomberont pas. Pas sans un dernier combat."],
-    ["ARMINE", "Montre-nous ce que le Néant a fait de toi, petit héros."],
+    ["ARMINE", "Montre-nous ce que le Néant a fait de toi, {petit héros|petite héroïne}."],
   ];
   let el = document.getElementById("vd-ask");
   if (!el) {
@@ -101208,9 +101249,9 @@ function vdSistersWin() {
     k: "dlg",
     title: "Les Sœurs Déesses",
     lines: [
-      ["A", "… Tu es devenu plus fort que nous deux réunies."],
+      ["A", "… Tu es {devenu plus fort|devenue plus forte} que nous deux réunies."],
       ["H", "Alors c'est vrai. Malakor avait raison sur un point : tu n'as jamais été notre marionnette."],
-      ["A", "Garde ce que tu as gagné. Les Tours Dorées te restent ouvertes, héros du Néant."],
+      ["A", "Garde ce que tu as gagné. Les Tours Dorées te restent ouvertes, {héros|héroïne} du Néant."],
     ],
   });
 }
@@ -101625,7 +101666,7 @@ function vdSisCheck(c) {
     vdStory(
       [
         ["HELIA", "Assez joué."],
-        ["ARMINE", "Tu veux voir ce que nous sommes vraiment, petit héros ?"],
+        ["ARMINE", "Tu veux voir ce que nous sommes vraiment, {petit héros|petite héroïne} ?"],
         [
           "",
           "Les deux sœurs se prennent la main. L'eau et le magma se mêlent, la lumière se brise… et le Néant envahit le sommet de la tour.",
@@ -102723,7 +102764,7 @@ function vdTalk(lines, art, endLabel, onEnd) {
     const [w, t] = lines[i],
       last = i >= lines.length - 1;
     el.className = "vd-ask";
-    el.innerHTML = `<div class="mal-card"><div class="mal-art"><img src="${/MALAKOR/.test(w) ? MAL_ART.splash("malakor") : src}" alt=""></div><div class="mal-body"><div class="mal-who" style="color:${col(w)}">${w || "&nbsp;"}</div><p class="mal-txt ${w ? "" : "mal-narr"}">${t.replace(/\{nom\}/g, nm())}</p>
+    el.innerHTML = `<div class="mal-card"><div class="mal-art"><img src="${/MALAKOR/.test(w) ? MAL_ART.splash("malakor") : src}" alt=""></div><div class="mal-body"><div class="mal-who" style="color:${col(w)}">${w || "&nbsp;"}</div><p class="mal-txt ${w ? "" : "mal-narr"}">${t.replace(/\{nom\}/g, nm()).replace(/\{([^{}|]*)\|([^{}|]*)\}/g, (_, m, f) => (state.hero && state.hero.genre === "femme" ? f : m))}</p>
           <div class="mal-acts"><button type="button" class="ui-btn mal-btn ${last ? "bg-fuchsia-700 hover:bg-fuchsia-600" : "bg-slate-700 hover:bg-slate-600"}" data-a="n">${last ? endLabel : "Suivant ▶"}</button></div></div></div>`;
   };
   el.onclick = e => {
