@@ -18035,7 +18035,7 @@ function runeAbsorb(item, src) {
   } catch (e) {}
   R.absorbW = (R.absorbW | 0) + 1;
   if ((R.absorbN | 0) >= cap) {
-    const gold = (UNIVERS_CONFIG.raretes[item.rarete] || {}).valeurOr || 10;
+    const gold = prixVente((UNIVERS_CONFIG.raretes[item.rarete] || {}).valeurOr || 10);
     state.or += gold;
     state.ressources.eclat_forge = (state.ressources.eclat_forge || 0) + 1;
     runeMsg(
@@ -36354,7 +36354,7 @@ function rollSkinDrop(baseChance, biome) {
   const skin = pool[Math.floor(Math.random() * pool.length)];
   const rInfo = UNIVERS_CONFIG.raretes[rar];
   if (state.skinsPossedes[skin.id]) {
-    const gold = Math.round(rInfo.valeurOr * 0.5);
+    const gold = prixVente(rInfo.valeurOr * 0.5);
     state.or += gold;
     addExpLog(`🎭 Doublon de skin [${skin.nom}] (${rInfo.nom}) converti en +${gold} Or.`, "text-slate-400");
     return;
@@ -57172,13 +57172,25 @@ function updateMobVitals(h, stats) {
   }
 }
 
+/* Prix de vente : toutes les ventes passent par ici (−50 % depuis la 1.87.1) */
+const VENTE_MULT = 0.5;
+function prixVente(v) {
+  return v > 0 ? Math.max(1, Math.round(v * VENTE_MULT)) : 0;
+}
+function prixVenteRes(R) {
+  return prixVente(R ? R.valeurOr || 0 : 0);
+}
+function prixVenteEquip(it) {
+  return prixVente(((UNIVERS_CONFIG.raretes[it.rarete] || {}).valeurOr || 0) + (it.niveau || 0) * 5);
+}
+
 /* Inventaire : sélection multiple (vente / recyclage groupés) */
 let invMulti = false,
   invPick = new Set(),
   invConfirm = null;
 function invEntryValue(it) {
-  if (it.kind === "equip") return UNIVERS_CONFIG.raretes[it.data.rarete].valeurOr + it.data.niveau * 5;
-  return (it.data.valeurOr || 0) * it.qty;
+  if (it.kind === "equip") return prixVenteEquip(it.data);
+  return prixVenteRes(it.data) * it.qty;
 }
 function invMultiSummary(items) {
   const picked = items.filter(i => invPick.has(i.key));
@@ -57282,7 +57294,7 @@ function invBulkApply(action, items) {
       } else {
         const q = state.ressources[i.resId] || 0;
         if (q <= 0) return;
-        gold += (i.data.valeurOr || 0) * q;
+        gold += prixVenteRes(i.data) * q;
         state.ressources[i.resId] = 0;
         cnt++;
       }
@@ -57472,7 +57484,7 @@ function pdTipHtml(slotK, it) {
         <div class="t-sub"><span>${lab}</span><span>${it.setId ? "Panoplie" : rar.nom}</span></div>
         <div class="t-hr"></div>${prim}${sec ? `<div style="margin-top:4px">${sec}</div>` : ""}${it.grav ? `<div style="color:#fbbf24;font-size:11px;margin-top:4px">${gravLine(it)}</div>` : ""}${it.inf && typeof vdInfLine === "function" ? `<div style="color:#f0abfc;font-size:11px;margin-top:4px">${vdInfLine(it)}</div>` : ""}${setHtml}
         ${it.desc ? `<div class="t-desc">« ${it.desc} »</div>` : ""}
-        <div class="t-hr"></div><div class="t-off" style="font-size:10px">Valeur : ${(rar.valeurOr || 0) + it.niveau * 5} <i class=pxi-or></i></div>`;
+        <div class="t-hr"></div><div class="t-off" style="font-size:10px">Valeur : ${prixVenteEquip(it)} <i class=pxi-or></i></div>`;
 }
 let _pdPinned = null;
 function pdTip() {
@@ -58427,7 +58439,7 @@ function renderInventoryInspector(entry) {
   if (entry.kind === "equip") {
     const eq = entry.data;
     const equipped = state.equipementPorte[eq.slot];
-    const sellGold = rInfo.valeurOr + eq.niveau * 5;
+    const sellGold = prixVenteEquip(eq);
 
     const compareDefs = [
       { k: "atk", label: "ATQ" },
@@ -58611,7 +58623,7 @@ function renderInventoryInspector(entry) {
           <div class="melvor-card p-4 border-l-4 rarity-${entry.rarete} space-y-4">
             <div>
               <div class="text-sm font-bold">${entry.icon} ${res.nom} <span class="text-amber-300 tabular-nums">(x${entry.qty})</span></div>
-              <div class="text-xs opacity-85 mt-0.5">${res.cat} • Valeur unitaire : ${res.valeurOr} Or</div>
+              <div class="text-xs opacity-85 mt-0.5">${res.cat} • Valeur unitaire : ${prixVenteRes(res)} Or</div>
             </div>
 
             <p class="text-xs text-slate-300 leading-relaxed bg-slate-900 p-3 rounded-lg border border-slate-700">
@@ -58636,7 +58648,7 @@ function renderInventoryInspector(entry) {
               <div></div>
             </div>
             <div class="space-y-1.5">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300"><i class=pxi-or></i> Vendre — ${res.valeurOr} Or / unité</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300"><i class=pxi-or></i> Vendre — ${prixVenteRes(res)} Or / unité</div>
               <div class="grid grid-cols-4 gap-1.5">
                 ${[
                   [1, "×1"],
@@ -58646,7 +58658,7 @@ function renderInventoryInspector(entry) {
                 ]
                   .map(([n, l]) => {
                     const q = n === 0 ? entry.qty : Math.min(n, entry.qty);
-                    return `<button type="button" data-sell-n="${n}" ${q > 0 ? "" : "disabled"} class="ui-btn py-2 rounded-lg text-xs font-semibold tabular-nums ${n === 0 ? "bg-amber-600 hover:bg-amber-500 text-white" : "bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300"}">${l}<span class="block text-[10px] font-normal opacity-80">${(q * res.valeurOr).toLocaleString("fr-FR")} Or</span></button>`;
+                    return `<button type="button" data-sell-n="${n}" ${q > 0 ? "" : "disabled"} class="ui-btn py-2 rounded-lg text-xs font-semibold tabular-nums ${n === 0 ? "bg-amber-600 hover:bg-amber-500 text-white" : "bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300"}">${l}<span class="block text-[10px] font-normal opacity-80">${(q * prixVenteRes(res)).toLocaleString("fr-FR")} Or</span></button>`;
                   })
                   .join("")}
               </div>
@@ -58711,13 +58723,13 @@ function renderInventoryInspector(entry) {
         const q = n === 0 ? have : Math.min(n, have);
         if (q <= 0) return;
         state.ressources[entry.resId] = have - q;
-        state.or += res.valeurOr * q;
+        state.or += prixVenteRes(res) * q;
         try {
           if (typeof mqEvent === "function") mqEvent("sell", q);
         } catch (e) {} // les ressources vendues comptent pour la quête
         RetroAudio.confirm();
         showToast(
-          `<i class=pxi-or></i> ${q}× ${res.nom} vendu(s) : +${(res.valeurOr * q).toLocaleString("fr-FR")} Or`
+          `<i class=pxi-or></i> ${q}× ${res.nom} vendu(s) : +${(prixVenteRes(res) * q).toLocaleString("fr-FR")} Or`
         );
         renderInventoryView();
         saveGame();
@@ -66340,7 +66352,7 @@ function applyAutoSell() {
     const extra = have - rule.garder;
     if (extra > 0) {
       state.ressources[id] = have - extra;
-      gold += extra * UNIVERS_CONFIG.ressources[id].valeurOr;
+      gold += extra * prixVenteRes(UNIVERS_CONFIG.ressources[id]);
       count += extra;
     }
   });
@@ -66350,7 +66362,7 @@ function applyAutoSell() {
     state.inventaireEquip.forEach(it => {
       const ord = UNIVERS_CONFIG.raretes[it.rarete]?.ordre || 1;
       if (!it.fav && ord <= av.equipSeuil && ord < 4) {
-        gold += UNIVERS_CONFIG.raretes[it.rarete].valeurOr + it.niveau * 5;
+        gold += prixVenteEquip(it);
         count++;
       } else kept.push(it);
     });
@@ -66535,7 +66547,7 @@ function buildAutoSellCards() {
               <div class="flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="text-xs font-semibold text-white truncate">${r.icone} ${r.nom}</div>
-                  <div class="text-[10px] text-slate-400"><i class=pxi-or></i> ${r.valeurOr} • En sac : <b data-as-stock="${id}" class="text-slate-200 tabular-nums">${state.ressources[id] || 0}</b></div>
+                  <div class="text-[10px] text-slate-400"><i class=pxi-or></i> ${prixVenteRes(r)} • En sac : <b data-as-stock="${id}" class="text-slate-200 tabular-nums">${state.ressources[id] || 0}</b></div>
                 </div>
                 <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
                   <input type="checkbox" data-as-toggle="${id}" class="accent-emerald-400" ${rule.actif ? "checked" : ""}/> Auto
@@ -87294,8 +87306,16 @@ function setCrTab(k) {
   if (pv) pv.style.visibility = i === 0 ? "hidden" : "visible";
   if (nx) nx.classList.toggle("hidden", i === CR_TABS.length - 1);
 }
-const GAME_VERSION = "1.87";
+const GAME_VERSION = "1.87.1";
 const PATCH_NOTES = [
+  {
+    v: "1.87.1",
+    date: "09/12/2026",
+    titre: "Équilibrage de l'économie",
+    items: [
+      "💰 Le prix de vente de tous les objets baisse de 50 % : équipements, ressources, vente auto, recyclage des lames runiques et du sac du Néant. Les prix d'achat chez le marchand ne changent pas.",
+    ],
+  },
   {
     v: "1.87",
     date: "05/12/2026",
@@ -88499,6 +88519,16 @@ function patchUnseen() {
 /* NOUVEAUTÉS EN SLIDES : à l'arrivée en jeu, une fenêtre animée (vrais sprites du jeu)
    remplace la note écrite. Les notes écrites restent consultables (historique, menu). */
 const PATCH_SLIDES = {
+  "1.87.1": [
+    {
+      tag: "Économie",
+      t: "Les ventes rapportent moins",
+      d: "Le prix de vente de tous les objets baisse de 50 % : équipements, ressources et vente auto. Les prix du marchand ne changent pas.",
+      art: "icons",
+      res: ["oeil_leviathan", "coeur_mirage", "plume_glaciale", "coeur_seve"],
+      big: true,
+    },
+  ],
   "1.87": [
     {
       tag: "Héros",
@@ -93380,7 +93410,7 @@ function openWhereModal(resId) {
         }
         <div class="flex-1 p-3 sm:p-4 flex flex-col gap-2 min-w-0">
           <div class="flex items-start justify-between gap-2"><div class="flex items-center gap-2 min-w-0"><span class="wm-ico" style="line-height:1">${R.icone}</span>
-            <div class="min-w-0"><div class="text-sm font-bold text-slate-100 truncate">${R.nom}</div><div class="text-[10px] text-slate-400">${R.cat} • ${R.valeurOr} Or</div></div></div>
+            <div class="min-w-0"><div class="text-sm font-bold text-slate-100 truncate">${R.nom}</div><div class="text-[10px] text-slate-400">${R.cat} • ${prixVenteRes(R)} Or</div></div></div>
             <button type="button" data-where-close class="ui-btn shrink-0 w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">✕</button></div>
           <p class="text-[11px] text-slate-300 leading-relaxed">${R.desc || ""}</p>
           <div class="mt-auto rounded-lg bg-slate-900/80 border border-slate-700 p-2.5">
@@ -104481,13 +104511,13 @@ function bagDrop(kind, key) {
   if (kind === "res") {
     const R = UNIVERS_CONFIG.ressources[key],
       q = o.res[key] || 0;
-    state.or += Math.round((R ? R.valeurOr || 0 : 0) * q * 0.5);
+    state.or += Math.round(prixVenteRes(R) * q * 0.5);
     delete o.res[key];
     return;
   }
   const it = o.eq[+key];
   if (!it) return;
-  const g = (UNIVERS_CONFIG.raretes[it.rarete] || {}).valeurOr || 0;
+  const g = prixVente((UNIVERS_CONFIG.raretes[it.rarete] || {}).valeurOr || 0);
   state.or += g;
   window.__bagBypass = 1;
   try {
@@ -104568,7 +104598,7 @@ function bagOverflowShow(auto) {
         return row(
           r.icone,
           `${q}× ${r.nom}`,
-          `Ressource · vente : ${Math.round((r.valeurOr || 0) * q * 0.5).toLocaleString("fr-FR")} <i class=pxi-or></i>`,
+          `Ressource · vente : ${Math.round(prixVenteRes(r) * q * 0.5).toLocaleString("fr-FR")} <i class=pxi-or></i>`,
           "res",
           id
         );
@@ -104577,7 +104607,7 @@ function bagOverflowShow(auto) {
       row(
         "⚔️",
         it.nom,
-        `${(RA[it.rarete] || {}).nom || ""} · niv. ${it.niveau || "?"} · recyclage : +1 🔸 +${((RA[it.rarete] || {}).valeurOr || 0).toLocaleString("fr-FR")} <i class=pxi-or></i>`,
+        `${(RA[it.rarete] || {}).nom || ""} · niv. ${it.niveau || "?"} · recyclage : +1 🔸 +${prixVente((RA[it.rarete] || {}).valeurOr || 0).toLocaleString("fr-FR")} <i class=pxi-or></i>`,
         "eq",
         i,
         (RA[it.rarete] || {}).couleur
