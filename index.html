@@ -37397,7 +37397,36 @@ const PANTS_COLORS = ["#334155", "#1e293b", "#4a3f2e", "#78350f", "#1e1b4b", "#1
 const EYE_COLORS = ["#0f172a", "#1d4ed8", "#15803d", "#b45309", "#7f1d1d", "#a855f7", "#14b8a6"];
 
 // codes cadeaux (le code n'est pas stocké en clair, seulement son empreinte)
-const GIFT_CODES = { 1788267979: "pionnier", 735046340: "pionnier", 3378441200: "pionnier" };
+const GIFT_CODES = { 1788267979: "pionnier", 735046340: "pionnier", 3378441200: "pionnier", 3118273198: "noel26" };
+// codes à récompense unique (une fois par personnage), avec date limite à l'heure du serveur (Paris)
+const GIFT_REWARDS = {
+  noel26: {
+    fin: Date.UTC(2027, 0, 3, 23, 0, 0), // 4 janvier 2027, minuit à Paris
+    txt: "Joyeux Noël",
+    give() {
+      const out = [];
+      window.__bagBypass = 1;
+      try {
+        state.ressources.geode = (state.ressources.geode || 0) + 10;
+        out.push("10 🪨 Géodes");
+        if (typeof noelActive === "function" && noelActive()) {
+          state.ressources.flocon_noel = (state.ressources.flocon_noel || 0) + 50;
+          out.push("50 ❄️ Flocons enchantés");
+        }
+      } finally {
+        window.__bagBypass = 0;
+      }
+      const cs = getCampState();
+      cs.owned.vitrine_joaillier = true;
+      if (!cs.pos.vitrine_joaillier) {
+        const dp = CAMP_DEFAULT_POS.vitrine_joaillier || [440, 200];
+        cs.pos.vitrine_joaillier = { x: dp[0], y: dp[1], placed: true };
+      }
+      out.push("💎 la Vitrine du Joaillier pour ton camp");
+      return out;
+    },
+  },
+};
 function giftHash(str) {
   let h = 2166136261;
   for (const ch of str) {
@@ -37428,7 +37457,27 @@ function redeemGiftCode(raw) {
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "")
     .replace(/0/g, "O"); // tolère espaces, tirets, accents, 0/O
-  if (GIFT_CODES[giftHash(c)] !== "pionnier") return false;
+  const kind = GIFT_CODES[giftHash(c)];
+  if (GIFT_REWARDS[kind]) {
+    const R = GIFT_REWARDS[kind],
+      now = typeof noelNowMs === "function" ? noelNowMs() : null;
+    state.codesUtilises = state.codesUtilises || {};
+    if (now == null) showToast("📡 Connecte-toi à Internet pour utiliser ce code.");
+    else if (now > R.fin) showToast("⌛ Ce code a expiré.");
+    else if (state.codesUtilises[kind]) showToast("✔️ Tu as déjà utilisé ce code sur ce personnage.");
+    else {
+      state.codesUtilises[kind] = 1;
+      const got = R.give();
+      try {
+        RetroAudio.levelUp();
+        updateGlobalHUD();
+      } catch (e) {}
+      showToast(`🎁 ${R.txt} ! Tu reçois : ${got.join(", ")}.`);
+      saveGame();
+    }
+    return true;
+  }
+  if (kind !== "pionnier") return false;
   try {
     localStorage.setItem("lumenia_pionnier", "1");
   } catch (e) {}
@@ -88778,11 +88827,12 @@ const PATCH_NOTES = [
       "⚖️ Vitesse d'action : chaque point d'Agilité donne toujours +0,8 %, sans limite. Mais l'Agilité de l'équipement compte maintenant selon tes points investis : avant, l'équipement permettait de dépasser +2 000 % sans un seul point en Agilité, et investir n'avait plus aucun intérêt. Les builds Agilité vont plus vite que jamais ; les autres ralentissent, et leur Battle Power baisse en conséquence.",
       "↺ Une réinitialisation des points gratuite est offerte à tout le monde pour refaire ton build. Si tu avais encore ta première gratuite, tu en as maintenant deux.",
       "🎄 Le Village de Noël ouvre plus tôt et se termine plus tôt : du dimanche 13 décembre au dimanche 3 janvier inclus. Les Flocons fondent le 4 janvier.",
-      "🕒 L'événement de Noël suit désormais l'heure du serveur, et non plus l'horloge de ton appareil : avancer la date ne sert plus à rien. Il faut être connecté à Internet pour y accéder. Certains joueurs ayant triché pour ouvrir l'événement en avance, tout ce qui vient de l'événement est remis à zéro une fois pour tout le monde (Flocons, skins de Noël, Renne, Sapin, titre, chocolat chaud). L'événement commence maintenant pour de vrai !",
+      "🕒 L'événement de Noël suit désormais l'heure du serveur, à l'heure de Paris, et non plus l'horloge ni le fuseau de ton appareil : avancer la date ne sert plus à rien. Il ouvre le 13 décembre à minuit et ferme le 4 janvier à minuit. Il faut être connecté à Internet pour y accéder. Certains joueurs ayant triché pour ouvrir l'événement en avance, tout ce qui vient de l'événement est remis à zéro une fois pour tout le monde (Flocons, skins de Noël, Renne, Sapin, titre, chocolat chaud). L'événement commence maintenant pour de vrai !",
       "❄️ Boutique de Noël rééquilibrée : on pouvait tout acheter en une demi-journée. Les prix sont multipliés par 3, et on gagne au plus 200 Flocons par jour sur les monstres et le Bonhomme de Givre (le bonus du premier combat en plus). Compte une douzaine de jours pour tout avoir, l'événement en dure 22. Le Cadeau surprise coûte 60 Flocons et contient un skin 5 % du temps.",
       "💎 Joaillerie : les gemmes arrivaient trop vite. Les géodes sont 2 fois plus rares (Minage 0,25 %, boss 8 %, Golem de Géodes 4 % à la Mine d'Obsidienne et 1 % ailleurs), et environ 30 % d'entre elles sont vides. Les couleurs ne sortent plus à égalité : Améthyste et Émeraude 22 %, Rubis et Saphir 18 %, Topaze et Grenat 10 %.",
       "🔄 Nouvel onglet « Échange » à la Joaillerie : 5 gemmes brutes de n'importe quelle couleur contre 1 gemme brute de la couleur de ton choix (gemmes brutes uniquement).",
       "✦ Nouvelle gemme Duo (Joaillerie niv. 60) : 3 gemmes parfaites d'une couleur + 2 parfaites d'une autre, pour 25 M d'or et 500 000 Éclats. La stat principale est amplifiée (×3,75 au lieu de ×3) et la secondaire vaut une gemme taillée. 3 gemmes Duo au maximum par personnage, serties comprises.",
+      "🎁 Le champ « Code cadeau » (onglet Apparence) accepte maintenant des codes à récompense, utilisables une fois par personnage. Le premier est offert sur le Discord pour Noël, avec un meuble de camp exclusif !",
       "🔭 Correction : la Longue-vue des Présages (et l'Observatoire) se met à jour toute seule quand un présage est accompli, quand son minuteur avance ou au changement de jour. Plus besoin de relancer le jeu.",
       "🛡️ Le détail de la Défense montre enfin la réduction de dégâts réelle contre les monstres de ta zone, le coup moyen reçu et tes PV effectifs.",
     ],
@@ -109222,6 +109272,104 @@ function joaGemsLine(it) {
   return ch.map(c => `💎 ${gemName(c.g, c.n, c.s)} : ${gemDesc(c.g, c.n, c.s)}`).join("<br>");
 }
 
+/* ---------- Vitrine du Joaillier : meuble de camp offert par le code cadeau de Noël 2026 ----------
+   Elle expose la plus belle gemme de chaque couleur que possède le personnage (sacoche + serties). */
+let _vitC = { t: 0, v: null };
+function vitrineGemmes() {
+  const now = performance.now();
+  if (_vitC.v && now - _vitC.t < 2000) return _vitC.v;
+  const best = {};
+  const see = (g, n, s) => {
+    if (!GEMMES[g]) return;
+    if (!best[g] || n > best[g].n) best[g] = { n, s };
+  };
+  try {
+    Object.entries(joaState().sac).forEach(([k, q]) => {
+      if (!q) return;
+      const [g, n, s] = k.split(":");
+      see(g, +n, s);
+    });
+    allRenfortItems().forEach(({ it }) => (it.chasses || []).forEach(c => c && see(c.g, c.n, c.s)));
+  } catch (e) {}
+  return (_vitC = { t: now, v: best }).v;
+}
+function vitrineSprite(ctx, x, y, t) {
+  // x, y = milieu du pied du meuble
+  const P = (dx, dy, w, h, c) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(Math.round(x + dx), Math.round(y + dy), w, h);
+  };
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 1, 34, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // pieds et socle
+  P(-30, -6, 4, 6, "#3b2412");
+  P(26, -6, 4, 6, "#3b2412");
+  P(-32, -12, 64, 6, "#6b3f1d");
+  P(-32, -12, 64, 1, "#8a5a2b");
+  // caisse
+  P(-32, -74, 64, 62, "#5b3416");
+  P(-30, -72, 60, 58, "#2a1a10");
+  // fond de velours
+  P(-28, -70, 56, 54, "#3b0d2e");
+  // étagères
+  P(-28, -44, 56, 3, "#8a5a2b");
+  P(-28, -18, 56, 3, "#8a5a2b");
+  // fronton
+  P(-34, -80, 68, 6, "#7c4a1e");
+  P(-34, -80, 68, 1, "#a16a34");
+  P(-6, -86, 12, 6, "#7c4a1e");
+  P(-3, -85, 6, 4, "#facc15");
+  P(-2, -84, 2, 2, "#fef9c3");
+  // gemmes : 3 par étagère
+  const best = vitrineGemmes(),
+    ordre = ["ferocite", "vampire", "celerite", "rempart", "sagesse", "fortune"];
+  ordre.forEach((g, i) => {
+    const gx = x - 27 + (i % 3) * 18,
+      gy = y - (i < 3 ? 63 : 37),
+      b = best[g];
+    if (b) drawGem(ctx, g, b.n === 6 ? 6 : Math.max(1, Math.min(5, b.n)), gx, gy, 1, t + i, b.s);
+    else {
+      ctx.fillStyle = "rgba(244,114,182,0.18)";
+      ctx.fillRect(Math.round(gx + 5), Math.round(gy + 11), 8, 3);
+    }
+  });
+  // vitre et reflet qui glisse
+  ctx.fillStyle = "rgba(186,230,253,0.08)";
+  ctx.fillRect(Math.round(x - 30), Math.round(y - 72), 60, 58);
+  const r = ((t * 0.25) % 1) * 90 - 20;
+  ctx.fillStyle = "rgba(255,255,255,0.12)";
+  for (let k = 0; k < 58; k++) {
+    const rx = Math.round(r + k * 0.45);
+    if (rx >= 0 && rx < 54) ctx.fillRect(Math.round(x - 30 + rx), Math.round(y - 72 + k), 4, 1);
+  }
+  // montants du cadre
+  P(-32, -74, 2, 62, "#7c4a1e");
+  P(30, -74, 2, 62, "#7c4a1e");
+  P(-1, -72, 2, 58, "#5b3416");
+}
+(function vitrineSetup() {
+  if (typeof CAMP_DECOS === "undefined" || CAMP_DECOS.some(d => d.id === "vitrine_joaillier")) return;
+  CAMP_DECOS.push({
+    id: "vitrine_joaillier",
+    nom: "Vitrine du Joaillier",
+    icon: "💎",
+    bonus: { regen: 0.05 },
+    cout: 0,
+    shopOnly: true,
+    desc: "Offerte avec le code cadeau de Noël 2026. Elle expose la plus belle gemme de chaque couleur de ta collection.",
+    hw: 34,
+    hh: 86,
+  });
+  CAMP_DEFAULT_POS.vitrine_joaillier = [440, 200];
+  const orig = campDecoSprite;
+  window.campDecoSprite = function (ctx, id, x, y, t, flick) {
+    if (id === "vitrine_joaillier") return vitrineSprite(ctx, x, y, t);
+    return orig(ctx, id, x, y, t, flick);
+  };
+})();
+
 </script>
   <script>
 /* ÉVÉNEMENT DE NOËL : actif du 13 décembre au 3 janvier.
@@ -109274,11 +109422,27 @@ setInterval(() => {
 }, 2000);
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && noelSyncHeure());
 
+// date à l'heure de Paris, quel que soit le fuseau réglé sur l'appareil (sinon on pourrait passer
+// l'appareil en UTC+14 pour ouvrir l'événement 13 h en avance)
+const _noelFmt = (() => {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "numeric", day: "numeric" });
+  } catch (e) {
+    return null;
+  }
+})();
+function noelParis(d) {
+  if (_noelFmt) {
+    const o = {};
+    _noelFmt.formatToParts(d).forEach(p => (o[p.type] = +p.value));
+    return { a: o.year, m: o.month, j: o.day };
+  }
+  return { a: d.getFullYear(), m: d.getMonth() + 1, j: d.getDate() };
+}
 function noelActive(d) {
   d = d || noelNow();
   if (!d) return false;
-  const m = d.getMonth() + 1,
-    j = d.getDate();
+  const { m, j } = noelParis(d);
   return (m === NOEL.debut[0] && j >= NOEL.debut[1]) || (m === NOEL.fin[0] && j <= NOEL.fin[1]);
 }
 
@@ -110050,8 +110214,8 @@ function noelAdd(n) {
   state.ressources[NOEL.monnaie] = (state.ressources[NOEL.monnaie] || 0) + n;
 }
 function noelJourKey() {
-  const d = new Date(noelMs());
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  const p = noelParis(new Date(noelMs()));
+  return `${p.a}-${p.m}-${p.j}`;
 }
 // Flocons encore gagnables aujourd'hui
 function noelResteJour() {
@@ -110257,8 +110421,7 @@ function noelGivreWin(c) {
 function noelOnKill() {
   if (!noelActiveNow()) return;
   const ns = noelState(),
-    d = new Date(noelMs()),
-    jour = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    jour = noelJourKey();
   if (ns.jour !== jour) {
     ns.jour = jour;
     noelAdd(NOEL_TAUX.jour);
@@ -110590,8 +110753,7 @@ function noelPopupLibre() {
 }
 function noelPopup(force) {
   const ns = noelState(),
-    d = new Date(noelMs()),
-    jour = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    jour = noelJourKey();
   if (!force && (ns.popJour === jour || !noelPopupLibre())) return;
   ns.popJour = jour;
   let el = document.getElementById("noel-pop");
@@ -110719,6 +110881,53 @@ window.addEventListener("DOMContentLoaded", () => {
   setTimeout(noelTick, 4000);
   setInterval(noelTick, 30000);
 });
+
+/* ---------- compte à rebours sur l'écran titre, jusqu'à l'ouverture (minuit, heure de Paris) ---------- */
+// en décembre, Paris est à UTC+1 : minuit le 13 = 23 h UTC le 12
+function noelOuvertureMs() {
+  const t = noelNowMs();
+  if (t == null) return null;
+  const p = noelParis(new Date(t));
+  if (p.m !== 12 || p.j >= NOEL.debut[1]) return null;
+  const ms = Date.UTC(p.a, 11, NOEL.debut[1] - 1, 23, 0, 0) - t;
+  return ms > 0 && ms <= 7 * 86400000 ? ms : null;
+}
+function noelChronoTick() {
+  const ui = document.querySelector("#screen-title .title-ui");
+  if (!ui) return;
+  let el = document.getElementById("noel-chrono");
+  const ms = noelOuvertureMs();
+  if (ms == null) {
+    if (el) el.remove();
+    return;
+  }
+  if (!el) {
+    if (!document.getElementById("noel-chrono-css")) {
+      const st = document.createElement("style");
+      st.id = "noel-chrono-css";
+      st.textContent = `#noel-chrono{display:flex;align-items:center;gap:10px;margin:14px auto 0;padding:8px 16px;width:max-content;max-width:92vw;border-radius:999px;
+background:linear-gradient(180deg,rgba(127,29,29,.85),rgba(69,10,10,.85));border:2px solid #fca5a5;box-shadow:0 0 18px rgba(248,113,113,.35),inset 0 1px 0 rgba(255,255,255,.2);
+color:#fff7ed;font:700 13px/1.2 system-ui;text-shadow:0 1px 0 #000}
+#noel-chrono b{font:800 17px/1 "Pixelify Sans","Silkscreen",monospace;color:#fde68a;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+#noel-chrono canvas{image-rendering:pixelated;flex:none}`;
+      document.head.appendChild(st);
+    }
+    el = document.createElement("div");
+    el.id = "noel-chrono";
+    el.innerHTML = `${noelIcon("sapin", 26)}<span>Le Village de Noël ouvre dans <b></b></span>${noelIcon("flocon", 22)}`;
+    const menu = document.getElementById("title-menu");
+    if (menu && menu.parentNode) menu.parentNode.insertBefore(el, menu.nextSibling);
+    else ui.appendChild(el);
+    noelPaintIcons(el);
+  }
+  const s = Math.floor(ms / 1000),
+    j = Math.floor(s / 86400),
+    h = Math.floor((s % 86400) / 3600),
+    m = Math.floor((s % 3600) / 60),
+    z = n => String(n).padStart(2, "0");
+  el.querySelector("b").textContent = `${j ? j + " j " : ""}${z(h)}:${z(m)}:${z(s % 60)}`;
+}
+setInterval(noelChronoTick, 1000);
 
 </script>
   <script>
