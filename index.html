@@ -9623,7 +9623,7 @@ try {
           
           <!-- Portrait + Niveau + EXP + Badge Blessure Grave -->
           <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-lg bg-slate-900 border border-slate-600 p-1 shrink-0 flex items-center justify-center">
+            <div data-stat-tip="hero-live" class="w-12 h-12 rounded-lg bg-slate-900 border border-slate-600 p-1 shrink-0 flex items-center justify-center cursor-help hover:border-amber-400/70">
               <canvas id="topbar-hero-canvas" width="128" height="128" class="pixelated w-10 h-10"></canvas>
             </div>
             <div>
@@ -13761,8 +13761,59 @@ const PERF_PREF = (() => {
 })();
 const _PERF_LOWDEV =
   (window.matchMedia && matchMedia("(pointer: coarse)").matches) || window.innerWidth < 1024;
+// rendu logiciel (Chrome sous Linux sans accélération, machines sans GPU) : chaque image coûte cher au processeur
+const _PERF_SOFTGPU = (() => {
+  if (PERF_PREF !== "auto") return false;
+  try {
+    const g = document.createElement("canvas").getContext("webgl");
+    if (!g) return true;
+    const e = g.getExtension("WEBGL_debug_renderer_info"),
+      r = e ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : "";
+    const lose = g.getExtension("WEBGL_lose_context");
+    if (lose) lose.loseContext();
+    return /swiftshader|llvmpipe|softpipe|software|offscreen/i.test(r);
+  } catch (e) {
+    return false;
+  }
+})();
 const PERF =
-  PERF_PREF === "high" ? 0 : PERF_PREF === "eco" ? 1 : PERF_PREF === "ultra" ? 2 : _PERF_LOWDEV ? 1 : 0;
+  PERF_PREF === "high"
+    ? 0
+    : PERF_PREF === "eco"
+      ? 1
+      : PERF_PREF === "ultra"
+        ? 2
+        : _PERF_LOWDEV || _PERF_SOFTGPU
+          ? 1
+          : 0;
+// fenêtre en arrière-plan (le joueur fait autre chose, le jeu tourne à côté) : décors à 10 i/s.
+// La logique du jeu, elle, continue à pleine vitesse.
+let _lumBg = false,
+  _lumBgT = 0;
+window.addEventListener("blur", () => {
+  clearTimeout(_lumBgT);
+  _lumBgT = setTimeout(() => (_lumBg = true), 4000);
+});
+window.addEventListener("focus", () => {
+  clearTimeout(_lumBgT);
+  _lumBg = false;
+});
+// canvas hors de l'écran (page défilée) : on ne les redessine pas
+const _cvOff = new Set();
+const _cvIO =
+  "IntersectionObserver" in window
+    ? new IntersectionObserver(es =>
+        es.forEach(e => (e.isIntersecting ? _cvOff.delete(e.target.id) : _cvOff.add(e.target.id)))
+      )
+    : null;
+function cvVisible(cv) {
+  if (!cv) return false;
+  if (_cvIO && !cv.__io) {
+    cv.__io = 1;
+    _cvIO.observe(cv);
+  }
+  return !_cvOff.has(cv.id);
+}
 const LOWFX = PERF >= 1;
 let _fxFrame = 0,
   _fxDt = 0,
@@ -14490,6 +14541,70 @@ function getHeroStatBreakdown() {
 
 // Réglage des dégâts par classe (ATQ et Magie), mesuré au mannequin à stats égales
 const CLASS_TUNE = { chevalier: 2.2, rodeur: 0.9, occultiste: 0.88, alchimiste: 2.8, runelame: 2.2 };
+// Paliers d'attributs : un palier tous les 3 points investis (max 83 paliers, soit 249 points).
+// Chaque palier augmente l'efficacité de l'attribut venant de l'équipement (40 % → 100 % à 99 pts → 129 %)
+// et donne un petit bonus propre à l'attribut. Les points investis et la lignée comptent toujours à 100 %.
+const ATTR_PAL_MAX = 83;
+function attrPalier(inv) {
+  return Math.min(ATTR_PAL_MAX, Math.floor(Math.max(0, inv || 0) / 3));
+}
+function attrEff(inv) {
+  const n = attrPalier(inv);
+  if (n <= 8) return 0.4 + 0.011 * n;
+  if (n <= 33) return 0.49 + 0.02 * (n - 8);
+  return 0.99 + 0.006 * (n - 33);
+}
+// bonus de chaque attribut, joués à tour de rôle d'un palier à l'autre
+const ATTR_PAL_BONUS = {
+  force: [["pv", 0.004], ["atk", 0.004]],
+  agilite: [["crit", 0.0025], ["def", 0.005], ["cdmg", 0.01]],
+  esprit: [["pm", 0.005], ["atkAll", 0.005], ["pot", 0.003]],
+  chance: [["loot", 0.5], ["xp", 0.005], ["cdmg", 0.01]],
+};
+const ATTR_PAL_LAB = {
+  pv: v => `+${fmtPal(v * 100)} % PV max`,
+  atk: v => `+${fmtPal(v * 100)} % Attaque`,
+  crit: v => `+${fmtPal(v * 100)} % critique`,
+  def: v => `+${fmtPal(v * 100)} % Défense`,
+  cdmg: v => `+${fmtPal(v)} dégâts critiques`,
+  pm: v => `+${fmtPal(v * 100)} % PM max`,
+  atkAll: v => `+${fmtPal(v * 100)} % Attaque et Puissance magique`,
+  pot: v => `+${fmtPal(v * 100)} % soins des potions`,
+  loot: v => `+${fmtPal(v)} % butin rare`,
+  xp: v => `+${fmtPal(v * 100)} % XP`,
+};
+function fmtPal(x) {
+  return (+x.toFixed(3)).toString().replace(".", ",");
+}
+function attrPalBonus(k, inv) {
+  const n = attrPalier(inv),
+    cyc = ATTR_PAL_BONUS[k],
+    out = {};
+  for (let i = 0; i < n; i++) {
+    const [key, v] = cyc[i % cyc.length];
+    out[key] = (out[key] || 0) + v;
+  }
+  return out;
+}
+function attrPalNext(k, inv) {
+  const n = attrPalier(inv);
+  if (n >= ATTR_PAL_MAX) return null;
+  const [key, v] = ATTR_PAL_BONUS[k][n % ATTR_PAL_BONUS[k].length];
+  return { pts: (n + 1) * 3 - (inv || 0), txt: ATTR_PAL_LAB[key](v), eff: attrEff((n + 1) * 3) };
+}
+function allPalBonus(h) {
+  const t = {};
+  ["force", "agilite", "esprit", "chance"].forEach(k => {
+    const b = attrPalBonus(k, h.baseStats[k]);
+    for (const x in b) t[x] = (t[x] || 0) + b[x];
+  });
+  return t;
+}
+// Agilité → vitesse d'action : +0,8 % par point, sans plafond. L'Agilité de l'équipement est déjà
+// réduite ou augmentée par l'efficacité des paliers (voir attrEff).
+function agiSpeedBonus(a) {
+  return Math.max(0, a || 0) * 0.008;
+}
 function getHeroTotalStats() {
   const trace = _statTrace;
   _statTrace = null; // les appels imbriqués ne tracent pas
@@ -14580,6 +14695,22 @@ function getHeroTotalStats() {
     });
   }
 
+  // Efficacité des attributs venant de l'équipement, selon les points investis
+  {
+    const tot = { force, agilite, esprit, chance };
+    ["force", "agilite", "esprit", "chance"].forEach(k => {
+      const own = h.baseStats[k] + (lin.bonuses[k] || 0),
+        ext = tot[k] - own,
+        e = attrEff(h.baseStats[k]);
+      if (ext <= 0) return;
+      const nv = own + Math.round(ext * e);
+      if (trace) T(k, `📊 Efficacité de l'équipement (${Math.round(e * 100)} %)`, nv - tot[k]);
+      tot[k] = nv;
+    });
+    ({ force, agilite, esprit, chance } = tot);
+  }
+  const _pal = allPalBonus(h);
+
   // Malus de -20% sur PV Max, ATQ, DEF et Magie tant que "Blessure Grave" est actif
   const injuryMult = h.injuryTimer > 0 && !_bpNoTemp ? 0.8 : 1.0;
   const _bb = bestiaryBonus();
@@ -14651,18 +14782,19 @@ function getHeroTotalStats() {
     (lin.bonuses.critFlat || 0) +
     (cls.bonuses.critFlat || 0) +
     bPeche.critFlat +
-    eqCrit;
+    eqCrit +
+    (_pal.crit || 0);
   const critChance = Math.min(0.6, critRaw);
   // le critique au-delà du plafond de 60 % n'est plus perdu - chaque point de % en trop donne +0,005 aux dégâts
   const CRIT_OVER_RATE = 0.5,
     critOver = Math.max(0, critRaw - 0.6);
   // au-delà de +2 (×3,6), chaque bonus ne compte plus qu'à 40 %, et le tout plafonne à ×5
-  const critBonusRaw = chance * 0.01 + critOver * CRIT_OVER_RATE,
+  const critBonusRaw = chance * 0.01 + critOver * CRIT_OVER_RATE + (_pal.cdmg || 0),
     critBonus = Math.min(3.4, critBonusRaw <= 2 ? critBonusRaw : 2 + (critBonusRaw - 2) * 0.4);
   const critMult = +(1.6 + critBonus).toFixed(2);
-  const lootBonusPct = Math.round(chance * 0.4 + bPeche.rareLootBonus);
-  const xpMult = 1 + (lin.bonuses.xpMult || 0) + chance * 0.002 + _bb.xp + (typeof noelXpBonus === "function" ? noelXpBonus() : 0);
-  const atbSpeedMult = 1 + (cls.bonuses.speedBonus || 0) + agilite * 0.008;
+  const lootBonusPct = Math.round(chance * 0.4 + bPeche.rareLootBonus + (_pal.loot || 0));
+  const xpMult = 1 + (lin.bonuses.xpMult || 0) + chance * 0.002 + (_pal.xp || 0) + _bb.xp + (typeof noelXpBonus === "function" ? noelXpBonus() : 0);
+  const atbSpeedMult = 1 + (cls.bonuses.speedBonus || 0) + agiSpeedBonus(agilite);
 
   if (trace) {
     const linL = `Lignée ${lin.nom}`,
@@ -14757,8 +14889,23 @@ function getHeroTotalStats() {
     postBattleMpPct: bRecolte.postBattleMpPct,
     forgeLegBonus: bMinage.forgeLegBonus,
     forgeDiscount: bRecolte.forgeDiscount,
-    potionBonus: (cls.bonuses.potionMult || 0) + bRecolte.potionBonus,
+    potionBonus: (cls.bonuses.potionMult || 0) + bRecolte.potionBonus + (_pal.pot || 0),
   };
+  // bonus de paliers d'attributs en %
+  {
+    const b0 = { pvMax: base.pvMax, pmMax: base.pmMax, atk: base.atk, def: base.def };
+    base.pvMax = Math.round(base.pvMax * (1 + (_pal.pv || 0)));
+    base.pmMax = Math.round(base.pmMax * (1 + (_pal.pm || 0)));
+    base.atk = Math.round(base.atk * (1 + (_pal.atk || 0) + (_pal.atkAll || 0)));
+    base.magicAtk = Math.round(base.magicAtk * (1 + (_pal.atkAll || 0)));
+    base.def = Math.round(base.def * (1 + (_pal.def || 0)));
+    if (trace) {
+      for (const k in b0) T(k, "🏅 Paliers d'attributs", base[k] - b0[k]);
+      T("critChance", "🏅 Paliers d'attributs", _pal.crit || 0);
+      T("critMult", "🏅 Paliers d'attributs", _pal.cdmg || 0);
+      T("lootBonusPct", "🏅 Paliers d'attributs", _pal.loot || 0);
+    }
+  }
   if (!trace) return applyEngravings(applySetEffects(applySkillPassives(applyCombatBuffs(base))));
 
   // Étapes finales (buffs, compétences, effet de panoplie, gravures) : on relève l'écart qu'apporte chacune
@@ -14793,7 +14940,7 @@ function getHeroTotalStats() {
     Object.values(state.equipementPorte || {})
       .flatMap(it => (it && Array.isArray(it.chasses) ? it.chasses : []))
       .filter(c => c && typeof GEMMES !== "undefined" && GEMMES[c.g])
-      .map(c => gemName(c.g, c.n))
+      .map(c => gemName(c.g, c.n, c.s))
       .join(", ");
   const stages = [
     [k => "⚡ Buffs de combat actifs", applyCombatBuffs],
@@ -24968,7 +25115,7 @@ const MOUNT_CATALOG = [
     bonus: 0.22,
     special: true,
     unlock: () => !!(state.noel && state.noel.achats && state.noel.achats.renne),
-    unlockTxt: "Boutique du 🎄 Village de Noël (300 Flocons)",
+    unlockTxt: "Boutique du 🎄 Village de Noël (900 Flocons)",
     evt: () => typeof noelActiveNow === "function" && noelActiveNow(),
     desc: "Son nez rouge éclaire les chemins de nuit, ses grelots tintent à chaque pas.",
   },
@@ -46697,10 +46844,21 @@ function crArenaFire(kind) {
 }
 function crArenaDraw() {
   const A = CR_ARENA;
-  A.raf = requestAnimationFrame(crArenaDraw);
   const cv = document.getElementById("cr-arena-canvas"),
     scr = document.getElementById("screen-creator");
-  if (!cv || !scr || scr.classList.contains("hidden") || !cv.offsetParent) {
+  // écran de création fermé (donc pendant toute la partie) : on ne regarde que 2 fois par seconde,
+  // sans forcer de mise en page (avant : 60 fois par seconde, pour rien)
+  if (!cv || !scr || scr.classList.contains("hidden")) {
+    A.raf = setTimeout(crArenaDraw, 500);
+    if (A.cls) {
+      A.cls = null;
+      ultFx = null;
+      atkFx.length = 0;
+    }
+    return;
+  }
+  A.raf = requestAnimationFrame(crArenaDraw);
+  if (!cv.offsetParent) {
     if (A.cls) {
       A.cls = null;
       ultFx = null;
@@ -50049,7 +50207,7 @@ function sceneTransition(mode) {
 }
 function renderBiomeSceneCanvas(timeSec, dt) {
   const canvas = document.getElementById("biome-scene-canvas");
-  if (!canvas) return;
+  if (!canvas || !cvVisible(canvas)) return;
   const key = state.expedition.active && state.expedition.sub ? state.expedition.sub.pathId : null;
   if (SCENE_TR.prev === undefined) SCENE_TR.prev = key;
   if (key !== SCENE_TR.prev) {
@@ -52347,6 +52505,10 @@ function renderAlchimieView() {
         ${bt(10, "×10", "bg-emerald-800 hover:bg-emerald-700 text-emerald-100")}
         ${bt(9999, `MAX${mx > 0 ? " " + mx : ""}`, "bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 text-emerald-300")}
       </div>
+      <div class="flex gap-1.5">
+        <input id="alch-qty" type="number" inputmode="numeric" min="1" max="${Math.max(1, mx)}" step="1" placeholder="Nombre de fournées…" ${mx >= 1 ? "" : "disabled"} class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white tabular-nums disabled:opacity-40">
+        <button type="button" id="btn-alch-qty" data-id="${sel.id}" disabled class="ui-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40 whitespace-nowrap">⚗️ Préparer</button>
+      </div>
     </div>`;
   }
   box.innerHTML = `<div class="melvor-panel p-5 space-y-4">
@@ -52389,6 +52551,21 @@ function renderAlchimieView() {
   box
     .querySelectorAll("[data-alch-craft]")
     .forEach(b => b.addEventListener("click", () => craftAlchimie(b.dataset.alchCraft, +b.dataset.n || 1)));
+  const aq = document.getElementById("alch-qty"),
+    ab = document.getElementById("btn-alch-qty");
+  if (aq && ab) {
+    const upd = () => {
+      const q = Math.min(Math.floor(+aq.value || 0), +aq.max || 0);
+      ab.disabled = !(q > 0);
+      ab.textContent = q > 0 ? `⚗️ Préparer ×${fmtQty(q)}` : "⚗️ Préparer";
+    };
+    aq.addEventListener("input", upd);
+    aq.addEventListener("keydown", e => e.key === "Enter" && !ab.disabled && ab.click());
+    ab.addEventListener("click", () => {
+      const q = Math.min(Math.floor(+aq.value || 0), +aq.max || 0);
+      if (q > 0) craftAlchimie(ab.dataset.id, q);
+    });
+  }
   bindPalToggle(box);
 }
 
@@ -59595,18 +59772,23 @@ function renderInventoryInspector(entry) {
             </div>
             <div class="space-y-1.5">
               <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300"><i class=pxi-or></i> Vendre — ${prixVenteRes(res)} Or / unité</div>
-              <div class="grid grid-cols-4 gap-1.5">
+              <div class="grid grid-cols-5 gap-1.5">
                 ${[
                   [1, "×1"],
-                  [5, "×5"],
-                  [10, "×10"],
+                  [-10, "10 %"],
+                  [-25, "25 %"],
+                  [-50, "50 %"],
                   [0, "MAX"],
                 ]
                   .map(([n, l]) => {
-                    const q = n === 0 ? entry.qty : Math.min(n, entry.qty);
-                    return `<button type="button" data-sell-n="${n}" ${q > 0 ? "" : "disabled"} class="ui-btn py-2 rounded-lg text-xs font-semibold tabular-nums ${n === 0 ? "bg-amber-600 hover:bg-amber-500 text-white" : "bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300"}">${l}<span class="block text-[10px] font-normal opacity-80">${(q * prixVenteRes(res)).toLocaleString("fr-FR")} Or</span></button>`;
+                    const q = qtyFromPick(n, entry.qty);
+                    return `<button type="button" data-sell-n="${n}" title="${fmtQty(q)} × ${prixVenteRes(res)} = ${fmtQty(q * prixVenteRes(res))} Or" ${q > 0 ? "" : "disabled"} class="ui-btn py-2 rounded-lg text-xs font-semibold tabular-nums ${n === 0 ? "bg-amber-600 hover:bg-amber-500 text-white" : "bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300"}">${l}<span class="block text-[10px] font-normal opacity-80">${n < 0 ? "×" + fmtQty(q) : fmtQty(q * prixVenteRes(res)) + " Or"}</span></button>`;
                   })
                   .join("")}
+              </div>
+              <div class="flex gap-1.5">
+                <input id="inv-sell-qty" type="number" inputmode="numeric" min="1" max="${entry.qty}" step="1" placeholder="Quantité…" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white tabular-nums">
+                <button type="button" id="btn-inv-sell-qty" disabled class="ui-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-40 whitespace-nowrap">Vendre</button>
               </div>
             </div>
           </div>
@@ -59662,12 +59844,10 @@ function renderInventoryInspector(entry) {
       });
     }
 
-    box.querySelectorAll("[data-sell-n]").forEach(btn =>
-      btn.addEventListener("click", () => {
-        const have = state.ressources[entry.resId] || 0,
-          n = +btn.dataset.sellN;
-        const q = n === 0 ? have : Math.min(n, have);
-        if (q <= 0) return;
+    const sellRes = q => {
+        const have = state.ressources[entry.resId] || 0;
+        q = Math.min(Math.floor(q), have);
+        if (!(q > 0)) return;
         state.ressources[entry.resId] = have - q;
         state.or += prixVenteRes(res) * q;
         try {
@@ -59679,9 +59859,34 @@ function renderInventoryInspector(entry) {
         );
         renderInventoryView();
         saveGame();
-      })
+      };
+    box.querySelectorAll("[data-sell-n]").forEach(btn =>
+      btn.addEventListener("click", () => sellRes(qtyFromPick(+btn.dataset.sellN, state.ressources[entry.resId] || 0)))
     );
+    const qi = document.getElementById("inv-sell-qty"),
+      qb = document.getElementById("btn-inv-sell-qty");
+    if (qi && qb) {
+      const upd = () => {
+        const have = state.ressources[entry.resId] || 0,
+          q = Math.min(Math.floor(+qi.value || 0), have);
+        qb.disabled = !(q > 0);
+        qb.textContent = q > 0 ? `Vendre ${fmtQty(q)} · ${fmtQty(q * prixVenteRes(res))} Or` : "Vendre";
+      };
+      qi.addEventListener("input", upd);
+      qi.addEventListener("keydown", e => e.key === "Enter" && !qb.disabled && qb.click());
+      qb.addEventListener("click", () => sellRes(+qi.value || 0));
+    }
   }
+}
+// quantité choisie : n > 0 = n unités, n < 0 = |n| % du stock (au moins 1), 0 = tout
+function qtyFromPick(n, have) {
+  if (have <= 0) return 0;
+  if (n === 0) return have;
+  if (n > 0) return Math.min(n, have);
+  return Math.max(1, Math.floor((have * -n) / 100));
+}
+function fmtQty(n) {
+  return Math.round(n).toLocaleString("fr-FR");
 }
 
 /* 11. ONGLET HÉROS & MAÎTRISES */
@@ -59711,12 +59916,29 @@ function statTipHtml(key, title, total, trace) {
     .join("");
   return `<div class="font-bold text-amber-200 mb-1">${title}</div>${rows || '<div class="text-slate-500">Aucune source</div>'}<div class="flex justify-between gap-3 border-t border-slate-600 mt-1 pt-1"><span class="text-slate-200 font-bold">Total</span><b class="text-white">${total}</b></div>`;
 }
+// Bloc « paliers » sous chaque attribut de la fiche du héros
+function attrPalHtml(k, inv) {
+  const n = attrPalier(inv),
+    e = Math.round(attrEff(inv) * 100),
+    nx = attrPalNext(k, inv),
+    got = attrPalBonus(k, inv),
+    gotTxt = Object.keys(got).map(x => ATTR_PAL_LAB[x](got[x])).join(" • "),
+    prog = nx ? ((inv % 3) / 3) * 100 : 100,
+    col = e >= 100 ? "#34d399" : e >= 50 ? "#fbbf24" : "#fb7185";
+  return `<div class="mt-2 pt-2 border-t border-slate-700/70 text-[10px] attr-pal" style="line-height:1.35">
+    <div class="flex items-center justify-between gap-2"><span class="text-slate-300 font-bold">🏅 Palier ${n}/${ATTR_PAL_MAX}</span>
+      <span class="cursor-help" title="Part de ${k === "agilite" ? "l'Agilité" : k === "esprit" ? "l'Esprit" : k === "force" ? "la Force" : "la Chance"} de l'équipement qui compte vraiment. Tes points investis comptent toujours à 100 %.">Équipement compté à <b style="color:${col}">${e} %</b></span></div>
+    <div class="mt-1 h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full" style="width:${prog}%;background:linear-gradient(90deg,#f59e0b,#fde047)"></div></div>
+    ${nx ? `<div class="mt-1 text-amber-200">Encore <b>${nx.pts}</b> pt${nx.pts > 1 ? "s" : ""} : ${nx.txt}${nx.eff > attrEff(inv) + 0.001 ? ` · équipement ${Math.round(nx.eff * 100)} %` : ""}</div>` : `<div class="mt-1 text-emerald-300 font-bold">Tous les paliers sont débloqués !</div>`}
+    ${gotTxt ? `<div class="text-emerald-300/90">Débloqué : ${gotTxt}</div>` : ""}
+  </div>`;
+}
 // Vitesse d'action (jauge ATB) : la barre se remplit de 52 %/s × ce multiplicateur, le héros agit à 100 %
 const ATB_FILL = 52;
 function atbParts(tot) {
   const cls = UNIVERS_CONFIG.classes[state.hero.classe],
     c = (cls && cls.bonuses && cls.bonuses.speedBonus) || 0,
-    a = (tot.agilite || 0) * 0.008,
+    a = agiSpeedBonus(tot.agilite || 0),
     m = tot.atbSpeedMult || 1,
     base = 1 + c + a;
   return { c, a, autres: m / base, m, sec: 100 / (ATB_FILL * m) };
@@ -59738,7 +59960,8 @@ function atbTipHtml(tot) {
   return `<div class="font-bold text-amber-200 mb-1">⚡ Vitesse d'action (jauge ATB)</div>
     ${row("Base", "100 %")}
     ${P.c ? row(`Classe ${UNIVERS_CONFIG.classes[state.hero.classe].nom}`, `${P.c > 0 ? "+" : "−"}${atbFmt(Math.abs(P.c) * 100, 0)} %`, P.c > 0) : ""}
-    ${row(`Agilité (${tot.agilite} × 0,8 %)`, `+${atbFmt(P.a * 100, 1)} %`)}
+    ${row(`Agilité (${tot.agilite})`, `+${atbFmt(P.a * 100, 1)} %`)}
+    <div class="text-[10px] text-slate-400 -mt-0.5 mb-0.5">+0,8 % par point d'Agilité, sans limite. L'Agilité de l'équipement compte selon ton palier d'Agilité (${Math.round(attrEff(state.hero.baseStats.agilite) * 100)} %).</div>
     ${Math.abs(ex) >= 0.1 ? row("Compétences, enchantements, bonus", `×${atbFmt(P.autres, 3)}`, ex > 0) : ""}
     <div class="flex justify-between gap-3 border-t border-slate-600 mt-1 pt-1"><span class="text-slate-200 font-bold">Total</span><b class="text-white">×${atbFmt(P.m, 3)}</b></div>
     <div class="text-[10px] text-slate-400 mt-1.5">La jauge se remplit de ${atbFmt(ATB_FILL * P.m, 1)} % par seconde : ton héros agit toutes les <b class="text-slate-200">${atbFmt(P.sec)} s</b>, soit <b class="text-slate-200">${Math.round(60 / P.sec)} tours par minute</b>. Les effets de hâte en combat s'ajoutent par-dessus.</div>`;
@@ -59776,6 +59999,62 @@ function ultTipHtml() {
     (src.length ? src.map(x => `<div class="text-[10px] text-emerald-200/80">${x}</div>`).join("") : "")
   );
 }
+/* Défense : les dégâts reçus valent ATQ² / (ATQ + DEF), donc la réduction dépend de l'attaque d'en face :
+   on la calcule contre les monstres de la zone actuelle (et l'ennemi du combat en cours). */
+function defMitigRefs() {
+  const biome = UNIVERS_CONFIG.biomes.find(b => b.id === state.expedition.biomeId) || UNIVERS_CONFIG.biomes[0],
+    M = UNIVERS_CONFIG.monstres,
+    refs = [];
+  const cb = state.expedition.combat && state.expedition.combat.enemy;
+  if (cb && cb.atk) refs.push([`${String(cb.nom).replace(/^[^:]*: /, "")} (combat en cours)`, cb.atk]);
+  try {
+    const mons = (biome.monstres || []).filter(id => M[id]).map(id => makeEnemy(M[id]));
+    if (mons.length) refs.push([`Monstres de la zone`, Math.round(mons.reduce((a, m) => a + m.atk, 0) / mons.length)]);
+    if (biome.elite && M[biome.elite]) refs.push(["Élite de la zone", makeEnemy(M[biome.elite]).atk]);
+  } catch (e) {}
+  return { biome, refs };
+}
+function defMitigHtml(def, pv) {
+  const { biome, refs } = defMitigRefs();
+  if (!refs.length) return "";
+  const d = getExpDifficulty(biome);
+  const rows = refs
+    .map(([l, atk]) => {
+      const red = def / (atk + def);
+      return `<div class="flex justify-between gap-3"><span class="text-slate-300">${l} <span class="text-slate-500">(ATQ ${atk.toLocaleString("fr-FR")})</span></span><b class="text-emerald-300 tabular-nums whitespace-nowrap">−${(red * 100).toFixed(1).replace(".", ",")} %</b></div>
+      <div class="flex justify-between gap-3 text-[10px] text-slate-400 -mt-0.5 mb-0.5"><span>coup moyen ≈ ${Math.max(1, Math.round(atk * (1 - red))).toLocaleString("fr-FR")} · PV effectifs</span><span class="tabular-nums">${Math.round(pv / (1 - red)).toLocaleString("fr-FR")}</span></div>`;
+    })
+    .join("");
+  return `<div class="mt-2 pt-1.5 border-t border-slate-600"><div class="font-bold text-sky-200 mb-1">🛡️ Réduction des dégâts reçus</div><div class="text-[10px] text-slate-400 mb-1">${biome.nom}${d ? ` · ${String(d.nom || d.id).split(" — ")[0]}` : ""}</div>${rows}
+    <div class="text-[10px] text-slate-400 mt-1">Dégâts reçus = ATQ ennemie × ATQ ÷ (ATQ + ta DEF) : plus l'ennemi frappe fort, moins ta Défense réduit en pourcentage. Les PV effectifs, c'est ce que tu encaisses avant de tomber.</div></div>`;
+}
+/* Survol du portrait en haut : les stats du héros en temps réel (buffs, blessure, monture comprises) */
+function heroLiveTipHtml() {
+  const t = getHeroTotalStats(),
+    h = state.hero,
+    P = atbParts(t),
+    f = n => Math.round(n).toLocaleString("fr-FR"),
+    cell = (ic, l, v, c) =>
+      `<div class="flex justify-between gap-2"><span class="text-slate-400">${ic} ${l}</span><b class="${c || "text-white"} tabular-nums">${v}</b></div>`;
+  const ref = defMitigRefs().refs.find(r => r[0] === "Monstres de la zone") || defMitigRefs().refs[0];
+  const red = ref ? t.def / (ref[1] + t.def) : 0;
+  const eff = [];
+  if (h.injuryTimer > 0) eff.push(`<span class="text-rose-300">🩸 Blessure grave (−20 %)</span>`);
+  if (typeof noelXpBonus === "function" && noelXpBonus() > 0) eff.push(`<span class="text-amber-300">☕ Chocolat chaud (+25 % XP)</span>`);
+  return `<div class="font-bold text-amber-200 mb-1.5">${h.nom} · ${UNIVERS_CONFIG.classes[h.classe].nom} niv. ${h.niveau}</div>
+    <div class="grid grid-cols-2 gap-x-4 gap-y-0.5 min-w-[17rem]">
+      ${cell("❤️", "PV", `${f(h.pv)}/${f(t.pvMax)}`, "text-emerald-300")}${cell("💧", "PM", `${f(h.pm ?? t.pmMax)}/${f(t.pmMax)}`, "text-sky-300")}
+      ${cell("⚔️", "Attaque", f(t.atk))}${cell("🛡️", "Défense", f(t.def))}
+      ${cell("🎯", "Critique", `${(Math.round(t.critChance * 1000) / 10).toString().replace(".", ",")} %`)}${cell("💥", "Dégâts crit.", `×${String(t.critMult).replace(".", ",")}`)}
+      ${cell("⚡", "Vitesse", `${P.m >= 1 ? "+" : "−"}${Math.round(Math.abs(P.m - 1) * 100)} %`, "text-lime-300")}${cell("⏱️", "1 tour /", `${atbFmt(P.sec)} s`)}
+      ${cell("💪", "Force", f(t.force))}${cell("💨", "Agilité", f(t.agilite))}
+      ${cell("🔮", "Esprit", f(t.esprit))}${cell("🍀", "Chance", f(t.chance))}
+      ${cell("🎁", "Butin rare", `+${f(t.lootBonusPct || 0)} %`)}${cell("✨", "XP", `+${Math.round(((t.xpMult || 1) - 1) * 100)} %`)}
+    </div>
+    ${ref ? `<div class="mt-1.5 text-[10px] text-slate-300">🛡️ Contre les monstres de la zone : <b class="text-emerald-300">−${(red * 100).toFixed(1).replace(".", ",")} %</b> de dégâts · PV effectifs <b class="text-white">${f(t.pvMax / (1 - red))}</b></div>` : ""}
+    ${eff.length ? `<div class="mt-1 text-[10px] flex flex-wrap gap-x-3">${eff.join("")}</div>` : ""}
+    <div class="mt-1.5 text-[10px] text-slate-500">Détail de chaque stat : menu 🧙 Héros.</div>`;
+}
 let _statTips = {};
 function statTipBox() {
   let el = document.getElementById("stat-tip");
@@ -59798,7 +60077,7 @@ function showStatTip(target) {
     } catch (e) {}
     target = document.querySelector(`[data-stat-tip="${target.dataset.statTip}"]`) || target;
   }
-  const html = _statTips[target.dataset.statTip];
+  const html = target.dataset.statTip === "hero-live" ? heroLiveTipHtml() : _statTips[target.dataset.statTip];
   if (!html) return;
   const el = statTipBox();
   el.innerHTML = html;
@@ -59837,7 +60116,7 @@ function renderHeroView() {
   _statTipsInj = h.injuryTimer > 0;
   _statTips = {
     atk: statTipHtml("atk", "⚔️ Attaque (ATQ)", tot.atk, _tr),
-    def: statTipHtml("def", "🛡️ Défense (DEF)", tot.def, _tr),
+    def: statTipHtml("def", "🛡️ Défense (DEF)", tot.def, _tr) + defMitigHtml(tot.def, tot.pvMax),
     pvMax: statTipHtml("pvMax", "❤️ PV Max", tot.pvMax, _tr),
     pmMax: statTipHtml("pmMax", "💧 PM Max", tot.pmMax, _tr),
     crit:
@@ -59954,6 +60233,7 @@ function renderHeroView() {
             <span class="text-[11px] text-slate-500 ml-1">(Base ${h.baseStats[a.k]})</span>
             <div class="text-[10px] text-amber-200/80 mt-1 font-semibold">${a.role}</div>
             <div class="text-[10px] text-slate-400 leading-snug">Par point : ${a.eff.join(" • ")}</div>
+            ${attrPalHtml(a.k, h.baseStats[a.k])}
           </div>
           ${
             h.pointsLibres > 0
@@ -59976,14 +60256,20 @@ function renderHeroView() {
       (acc, k) => acc + Math.max(0, (h.baseStats[k] || 1) - 1),
       0
     );
+    // 1.89.1 : une réinitialisation gratuite offerte à tous (paliers d'attributs)
+    if (!h.respecGift1891) {
+      h.respecGift1891 = 1;
+      h.respecFree = (h.respecFree || 0) + 1;
+    }
     const cost = respecCost(h),
-      free = !(h.respecs > 0);
+      nFree = (h.respecs > 0 ? 0 : 1) + (h.respecFree || 0),
+      free = nFree > 0;
     attrBox.insertAdjacentHTML(
       "beforeend",
       `<div class="sm:col-span-2 melvor-card p-3 flex flex-wrap items-center justify-between gap-2 border border-slate-700">
           <div class="text-[11px] text-slate-300">↺ <b>Réinitialiser mes points</b> <span class="text-slate-500">— récupère les ${spent} point(s) dépensé(s) pour les répartir autrement.</span></div>
           <button type="button" id="btn-respec" ${spent ? "" : "disabled"} class="ui-btn px-3 py-1.5 rounded-lg text-xs font-bold ${respecArmed ? "bg-rose-500 text-white" : "bg-slate-800 border border-amber-500/50 text-amber-200"} disabled:opacity-40">
-            ${respecArmed ? "✔ Confirmer" : free ? "Gratuit (1re fois)" : `${cost.toLocaleString("fr-FR")} <i class=pxi-or></i>`}</button></div>`
+            ${respecArmed ? "✔ Confirmer" : free ? `Gratuit${nFree > 1 ? ` (×${nFree})` : ""}` : `${cost.toLocaleString("fr-FR")} <i class=pxi-or></i>`}</button></div>`
     );
     const rb = document.getElementById("btn-respec");
     if (rb)
@@ -60009,6 +60295,7 @@ function renderHeroView() {
           return;
         }
         if (!free) state.or -= cost;
+        else if (h.respecs > 0) h.respecFree = Math.max(0, (h.respecFree || 0) - 1);
         h.pointsLibres += spent;
         h.baseStats = { force: 1, agilite: 1, esprit: 1, chance: 1 };
         h.respecs = (h.respecs || 0) + 1;
@@ -63182,7 +63469,7 @@ function wmUnfold() {
 }
 function wmTick(tSec, force) {
   const cv = document.getElementById("wm-canvas");
-  if (!cv || !cv.offsetParent) return;
+  if (!cv || (!force && (!cvVisible(cv) || _lumBg)) || !cv.offsetParent) return;
   if (
     !force &&
     tSec - _wmLastT < (PERF >= 2 ? 1 / 4 : LOWFX ? (state.expedition.active ? 1 / 8 : 1 / 20) : 1 / 30)
@@ -63853,7 +64140,7 @@ function refreshCombatItemsBar(c, ready) {
 }
 
 // Golem de Géodes : boss optionnel, la vraie source de Géodes (Joaillerie)
-const GOLEM_CHANCE = { mines: 0.08, autre: 0.02 }; // par événement d'expédition
+const GOLEM_CHANCE = { mines: 0.04, autre: 0.01 }; // par événement d'expédition
 const GOLEM_GEODES = { facile: [1, 1], difficile: [1, 2], cauchemar: [1, 3], neant: [2, 4] };
 function startGolemFight() {
   const biome = UNIVERS_CONFIG.biomes.find(b => b.id === state.expedition.biomeId);
@@ -65295,14 +65582,19 @@ function resolveAfterPlayerAction() {
   c.atbBonus = 0;
   updateCombatUI();
 }
-// Vitesse d'action des monstres (indépendante de celle du héros)
+// Vitesse d'action des monstres : niveau, rang et difficulté choisie (indépendante du héros).
+const ENEMY_DIFF_SPD = { normal: 1.04, difficile: 1.06, cauchemar: 1.1, apocalypse: 1.18, neant_absolu: 1.3, corrompu: 1.22 };
 function enemySpeed(en) {
-  return (
-    (en.chill > 0 ? 1 - FROST_SLOW_SPD : 1) *
+  let d = null;
+  try {
+    d = getExpDifficulty(UNIVERS_CONFIG.biomes.find(b => b.id === state.expedition.biomeId));
+  } catch (e) {}
+  const base =
     (en.spd || 1) *
     (1 + Math.min(0.45, (en.niveau || 1) * 0.004)) *
-    (en.boss ? 1.12 : en.elite || en.guardian ? 1.06 : 1)
-  );
+    (en.boss ? 1.12 : en.elite || en.guardian ? 1.06 : 1) *
+    ((d && ENEMY_DIFF_SPD[d.id]) || 1);
+  return (en.chill > 0 ? 1 - FROST_SLOW_SPD : 1) * base;
 }
 function startEnemyAction(c) {
   if (c.enemy && c.enemy.dummy) {
@@ -67580,13 +67872,22 @@ function renderAutoSellView() {
   grid.addEventListener("input", e => {
     const id = e.target.dataset.asKeep;
     if (!id) return;
-    document.querySelector(`[data-as-keeplbl="${id}"]`).textContent = e.target.value;
+    const n = grid.querySelector(`[data-as-keepn="${id}"]`);
+    if (n) n.value = e.target.value;
   });
   grid.addEventListener("change", e => {
-    const kid = e.target.dataset.asKeep,
+    const kid = e.target.dataset.asKeep || e.target.dataset.asKeepn,
       tid = e.target.dataset.asToggle;
     if (kid) {
-      getAutoRuleMut(kid).garder = +e.target.value;
+      const v = Math.max(0, Math.floor(+e.target.value || 0));
+      getAutoRuleMut(kid).garder = v;
+      const sl = grid.querySelector(`[data-as-keep="${kid}"]`),
+        nb = grid.querySelector(`[data-as-keepn="${kid}"]`);
+      if (sl) {
+        sl.max = Math.max(250, v);
+        sl.value = v;
+      }
+      if (nb) nb.value = v;
       if (av.actif) applyAutoSell();
       saveGame();
     } else if (tid) {
@@ -67631,8 +67932,8 @@ function buildAutoSellCards() {
                 </label>
               </div>
               <div>
-                <div class="flex justify-between text-[10px] text-slate-400"><span>Garder au maximum</span><b data-as-keeplbl="${id}" class="text-amber-300 tabular-nums">${rule.garder}</b></div>
-                <input type="range" min="0" max="250" step="1" value="${rule.garder}" data-as-keep="${id}" class="w-full accent-amber-400"/>
+                <div class="flex justify-between items-center gap-2 text-[10px] text-slate-400"><span>Garder au maximum</span><input type="number" inputmode="numeric" min="0" step="1" value="${rule.garder}" data-as-keepn="${id}" class="w-20 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-right text-[11px] font-bold text-amber-300 tabular-nums"></div>
+                <input type="range" min="0" max="${Math.max(250, rule.garder)}" step="1" value="${rule.garder}" data-as-keep="${id}" class="w-full accent-amber-400"/>
               </div>
             </div>`;
           })
@@ -76917,6 +77218,12 @@ function openSupportPopup() {
 }
 setInterval(supTick, 15000);
 
+// prochaine image : rythme de l'écran, ou 10 fois par seconde quand la fenêtre est en arrière-plan
+// (le jeu compte le temps écoulé, donc la progression reste identique)
+function lumNextFrame() {
+  if (_lumBg && !document.hidden) setTimeout(() => gameLoop(performance.now()), 100);
+  else requestAnimationFrame(gameLoop);
+}
 function gameLoop(now) {
   const dt = Math.min(0.25, (now - lastTick) / 1000);
   lastTick = now;
@@ -76924,7 +77231,8 @@ function gameLoop(now) {
 
   if (heroPoseTimer > 0) heroPoseTimer = Math.max(0, heroPoseTimer - dt);
   _fxDt += dt;
-  const drawNow = PERF === 0 || ++_fxFrame % (PERF + 1) === 0,
+  const _skip = _lumBg ? 0 : PERF; // en arrière-plan, la boucle elle-même tourne à 10 i/s
+  const drawNow = _skip === 0 || ++_fxFrame % (_skip + 1) === 0,
     fxDt = _fxDt;
   if (drawNow) _fxDt = 0;
 
@@ -76935,7 +77243,7 @@ function gameLoop(now) {
       updateMusic();
     }
     drawHero128(document.getElementById("creator-canvas"), state.hero, tSec, heroPoseTimer, false, false);
-    requestAnimationFrame(gameLoop);
+    lumNextFrame();
     return;
   }
 
@@ -77089,7 +77397,7 @@ function gameLoop(now) {
       const c = state.expedition.combat;
       elxCombatStart(c);
       tickCombatStatuses(c, dt);
-      if (!state.expedition.combat) return requestAnimationFrame(gameLoop);
+      if (!state.expedition.combat) return lumNextFrame();
       if (c.enemy && c.enemy.dummy) trainTick(c, dt);
       {
         const E = c.enemy;
@@ -77110,8 +77418,11 @@ function gameLoop(now) {
           malResume(c);
         } catch (e) {}
       }
-      if (c.turn === "PLAYER" && c.enemy.pv > 0 && !c.enemy.dummy && !c.hold) {
-        // jauge d'action du monstre (se remplit en même temps que la tienne ; bloquée si gelé)
+      if (c.turn !== "ENEMY" && c.enemy.pv > 0 && !c.enemy.dummy && !c.hold) {
+        // jauge d'action du monstre : elle continue de se remplir pendant les animations de tes actions
+        // (avant, elle était figée pendant chaque action du héros : plus le héros jouait vite et souvent,
+        // moins le monstre avançait - jusqu'à 15-20 actions du héros pour une seule du monstre).
+        // Pleine pendant une de tes actions, elle attend la fin de l'animation pour frapper. Bloquée si gelé.
         const _wait = !state.expedition.autoCombat && c.atb >= 100; // tour par tour (combat manuel) - le monstre attend que tu aies joué
         if (!(c.enemy.frz > 0) && !_wait)
           c.eatb = Math.min(100, (c.eatb === undefined ? -12 : c.eatb) + dt * 52 * enemySpeed(c.enemy));
@@ -77125,9 +77436,9 @@ function gameLoop(now) {
                 ? "grayscale(1) brightness(.8)"
                 : "";
         }
-        if (c.eatb >= 100) {
+        if (c.eatb >= 100 && c.turn === "PLAYER") {
           startEnemyAction(c);
-          return requestAnimationFrame(gameLoop);
+          return lumNextFrame();
         }
       }
       if (c.turn === "PLAYER" && c.atb < 100 && !c.hold) {
@@ -77246,7 +77557,7 @@ function gameLoop(now) {
     saveGame(false);
   }
 
-  requestAnimationFrame(gameLoop);
+  lumNextFrame();
 }
 
 /* 15. INITIALISATION & ÉCOUTEURS D'ÉVÉNEMENTS */
@@ -88449,25 +88760,51 @@ function setCrTab(k) {
   if (pv) pv.style.visibility = i === 0 ? "hidden" : "visible";
   if (nx) nx.classList.toggle("hidden", i === CR_TABS.length - 1);
 }
-const GAME_VERSION = "1.89";
+const GAME_VERSION = "1.89.1";
 const PATCH_NOTES = [
+  {
+    v: "1.89.1",
+    date: "13/12/2026",
+    titre: "Qualité de vie",
+    items: [
+      "🔢 Quantités au choix : dans l'inventaire, vends une ressource par ×1, 10 %, 25 %, 50 % ou tout le stock, ou tape la quantité exacte. À l'Alchimie, tape le nombre de fournées à préparer.",
+      "♻️ Vente auto : la quantité à garder se tape au chiffre près et n'est plus limitée à 250.",
+      "🎒 File de butin (sac plein) : nouveaux boutons « Tout recycler » et « Tout vendre » (un 2e clic confirme, et le jeu prévient s'il y a des Légendaires). Une case permet de ne plus ouvrir la fenêtre automatiquement : le badge 🎒 reste en bas à droite.",
+      "🧙 Survole ton portrait en haut de l'écran : toutes tes stats de combat en temps réel (blessure et bonus compris). Sur téléphone, touche le portrait.",
+      "⚡ Les monstres attaquent plus vite selon la difficulté : Difficile ×1,06, Cauchemar ×1,1, Apocalypse ×1,18, Néant absolu ×1,3. Le mode Facile ne change pas.",
+      "⚔️ La jauge des monstres ne s'arrête plus pendant les animations de tes attaques et compétences. Avant, elle était figée à chaque action du héros : un héros très rapide pouvait jouer 15 à 20 fois avant qu'un boss ne bouge.",
+      "🏅 Nouveaux paliers d'attributs : un palier tous les 3 points investis en Force, Agilité, Esprit ou Chance (83 paliers, jusqu'à 249 points). Chaque palier donne un petit bonus propre à l'attribut (Force : PV et Attaque • Agilité : critique, Défense et dégâts critiques • Esprit : PM, Attaque et Puissance magique, potions • Chance : butin rare, XP et dégâts critiques).",
+      "📊 Les attributs de l'équipement comptent selon tes points investis : 40 % sans investissement, 100 % à 99 points, jusqu'à 129 % au dernier palier. Tes points investis et ta lignée comptent toujours à 100 %. La fiche du héros montre ton palier, la part de l'équipement qui compte et ce que donne le prochain point.",
+      "⚖️ Vitesse d'action : chaque point d'Agilité donne toujours +0,8 %, sans limite. Mais l'Agilité de l'équipement compte maintenant selon tes points investis : avant, l'équipement permettait de dépasser +2 000 % sans un seul point en Agilité, et investir n'avait plus aucun intérêt. Les builds Agilité vont plus vite que jamais ; les autres ralentissent, et leur Battle Power baisse en conséquence.",
+      "↺ Une réinitialisation des points gratuite est offerte à tout le monde pour refaire ton build. Si tu avais encore ta première gratuite, tu en as maintenant deux.",
+      "🎄 Le Village de Noël ouvre plus tôt et se termine plus tôt : du dimanche 13 décembre au dimanche 3 janvier inclus. Les Flocons fondent le 4 janvier.",
+      "🕒 L'événement de Noël suit désormais l'heure du serveur, et non plus l'horloge de ton appareil : avancer la date ne sert plus à rien. Il faut être connecté à Internet pour y accéder. Certains joueurs ayant triché pour ouvrir l'événement en avance, tout ce qui vient de l'événement est remis à zéro une fois pour tout le monde (Flocons, skins de Noël, Renne, Sapin, titre, chocolat chaud). L'événement commence maintenant pour de vrai !",
+      "❄️ Boutique de Noël rééquilibrée : on pouvait tout acheter en une demi-journée. Les prix sont multipliés par 3, et on gagne au plus 200 Flocons par jour sur les monstres et le Bonhomme de Givre (le bonus du premier combat en plus). Compte une douzaine de jours pour tout avoir, l'événement en dure 22. Le Cadeau surprise coûte 60 Flocons et contient un skin 5 % du temps.",
+      "💎 Joaillerie : les gemmes arrivaient trop vite. Les géodes sont 2 fois plus rares (Minage 0,25 %, boss 8 %, Golem de Géodes 4 % à la Mine d'Obsidienne et 1 % ailleurs), et environ 30 % d'entre elles sont vides. Les couleurs ne sortent plus à égalité : Améthyste et Émeraude 22 %, Rubis et Saphir 18 %, Topaze et Grenat 10 %.",
+      "🔄 Nouvel onglet « Échange » à la Joaillerie : 5 gemmes brutes de n'importe quelle couleur contre 1 gemme brute de la couleur de ton choix (gemmes brutes uniquement).",
+      "✦ Nouvelle gemme Duo (Joaillerie niv. 60) : 3 gemmes parfaites d'une couleur + 2 parfaites d'une autre, pour 25 M d'or et 500 000 Éclats. La stat principale est amplifiée (×3,75 au lieu de ×3) et la secondaire vaut une gemme taillée. 3 gemmes Duo au maximum par personnage, serties comprises.",
+      "🔭 Correction : la Longue-vue des Présages (et l'Observatoire) se met à jour toute seule quand un présage est accompli, quand son minuteur avance ou au changement de jour. Plus besoin de relancer le jeu.",
+      "🛡️ Le détail de la Défense montre enfin la réduction de dégâts réelle contre les monstres de ta zone, le coup moyen reçu et tes PV effectifs.",
+    ],
+  },
   {
     v: "1.89",
     date: "11/12/2026",
     titre: "Le Village de Noël",
     items: [
-      "🎄 Événement de Noël du 15 décembre au 5 janvier (solo) : la neige tombe sur toutes les expéditions, avec une touche de fête propre à chaque biome (sucres d'orge dans la Forêt des Murmures, bougies flottantes du Marais, guirlandes des Mines, couronnes de houx de la Citadelle, boules du Néant).",
+      "🎄 Événement de Noël du 13 décembre au 3 janvier (solo) : la neige tombe sur toutes les expéditions, avec une touche de fête propre à chaque biome (sucres d'orge dans la Forêt des Murmures, bougies flottantes du Marais, guirlandes des Mines, couronnes de houx de la Citadelle, boules du Néant).",
       "🛷 Le traîneau du Père Hiver passe dans le ciel au fil du cycle jour/nuit : silhouette au crépuscule, traînée d'étoiles la nuit.",
       "⛄ Nouveau boss d'événement : le Bonhomme de Givre. Il surgit pendant l'expédition et suit le réglage « Boss optionnels ». Vaincu, il lâche 12 à 20 ❄️ Flocons enchantés selon la difficulté.",
       "❄️ Chaque monstre a 8 % de chance de lâcher 1 Flocon, et ton premier combat de la journée en offre 5.",
       "🛍️ Nouveau menu « Village de Noël » avec la boutique des Flocons : tenue du Père Hiver (bonnet, habit, pelisse), une arme de Noël pour ta classe, le Renne des Neiges, un Sapin de Noël pour le camp (+10 % de régénération), le titre « Lutin / Lutine de Noël », le Chocolat chaud (+25 % d'XP pendant 30 min) et des Cadeaux surprise.",
       "⚔️ Armes de Noël : Épée Sucre d'Orge (Chevalier), Arc Guirlande (Rôdeur), Bâton Sucette et Grimoire Chocolat (Occultiste), Fiole Boule de Noël (Alchimiste), Lames de Houx (Runelame).",
-      "🎁 Tout ce que tu achètes reste à toi pour toujours. Le 6 janvier, la boutique ferme, les Flocons fondent et ce qui n'a pas été acheté disparaît.",
+      "🎁 Tout ce que tu achètes reste à toi pour toujours. Le 4 janvier, la boutique ferme, les Flocons fondent et ce qui n'a pas été acheté disparaît.",
       "🎯 Perfectionner : nouvelle relance automatique. Choisis la ligne, la stat visée et la valeur minimale (le jeu affiche le minimum et le maximum possibles, la chance par relance et le nombre moyen de relances), fixe un budget d'Éclats : la Forge relance seule jusqu'à l'objectif.",
       "🎒 Sac plein : les objets que tes réglages de vente auto ne gardent pas sont vendus ou recyclés tout de suite au lieu d'attendre. La fenêtre « Sac plein » ne te montre plus que les objets que tu as choisi de garder.",
       "🔨 Forge : Renforcer et Retravailler n'ont plus deux barres de défilement imbriquées, la page défile normalement.",
       "🏆 Correction : le succès « Maître de la voie » demandait 21 compétences à toutes les classes. Il suit maintenant l'arbre de ta classe (Rôdeur 20, Runelame 19…).",
       "🔇 Correction : un bruit de vagues continu pouvait rester après avoir activé le son dans la Cité du mode coop.",
+      "🚀 Performances : le jeu consomme beaucoup moins de processeur. Une boucle d'animation cachée de l'écran de création tournait en permanence. Quand la fenêtre du jeu est en arrière-plan, l'affichage passe à 10 images/s (la progression ne change pas). Le mode Auto choisit « Équilibré » sur les PC sans accélération graphique, et les décors hors de l'écran ne sont plus redessinés.",
       "⚡ Héros : nouvel indicateur « Vitesse d'action » dans les statistiques de combat. Il montre la vitesse de ta jauge ATB, le temps entre deux tours, et au survol d'où elle vient (classe, Agilité, bonus).",
     ],
   },
@@ -89697,9 +90034,33 @@ function patchUnseen() {
 /* NOUVEAUTÉS EN SLIDES : à l'arrivée en jeu, une fenêtre animée (vrais sprites du jeu)
    remplace la note écrite. Les notes écrites restent consultables (historique, menu). */
 const PATCH_SLIDES = {
+  "1.89.1": [
+    {
+      tag: "Qualité de vie",
+      t: "Les grandes quantités, sans autoclicker",
+      d: "Vends 10 %, 25 %, 50 % ou une quantité exacte, prépare autant de fournées que tu veux, recycle ou vends toute la file de butin d'un coup. Et survole ton portrait pour voir tes stats en temps réel.",
+      art: "icons",
+      res: ["potion_soin", "eclat_forge", "bois_chene", "fer"],
+      big: true,
+    },
+    {
+      tag: "Équilibrage",
+      t: "Paliers d'attributs : tes points comptent enfin",
+      d: "Un palier tous les 3 points investis, avec un bonus à chaque fois. L'équipement compte selon ton investissement, et investir en Agilité rend enfin plus rapide. Une réinitialisation gratuite t'attend dans la fiche du héros !",
+      art: "hero",
+      theme: "forest",
+    },
+    {
+      tag: "Joaillerie",
+      t: "Gemmes Duo et Échange",
+      d: "Fusionne 3 gemmes parfaites et 2 d'une autre couleur : une gemme Duo à deux stats, en dégradé de couleurs (3 par personnage). Et les gemmes brutes en trop s'échangent, 5 contre 1 de la couleur voulue.",
+      art: "gems",
+      gems: [["ferocite", 6, "rempart"], ["vampire", 6, "fortune"], ["sagesse", 6, "celerite"], ["celerite", 6, "ferocite"]],
+    },
+  ],
   "1.89": [
     {
-      tag: "Événement · 15 déc. → 5 janv.",
+      tag: "Événement · 13 déc. → 3 janv.",
       t: "Le Village de Noël",
       d: "La neige tombe sur Lumenia ! Chaque biome se pare de décorations, et le traîneau du Père Hiver traverse le ciel au fil du jour et de la nuit.",
       art: "noel",
@@ -89715,7 +90076,7 @@ const PATCH_SLIDES = {
     {
       tag: "Boutique des Flocons",
       t: "Une arme de Noël pour chaque classe",
-      d: "Tenue du Père Hiver, armes de fête, Renne des Neiges, Sapin pour le camp… Tes achats restent à toi pour toujours : le reste disparaît le 6 janvier.",
+      d: "Tenue du Père Hiver, armes de fête, Renne des Neiges, Sapin pour le camp… Tes achats restent à toi pour toujours : le reste disparaît le 4 janvier.",
       art: "noel",
       mode: "armes",
       theme: "forest",
@@ -90309,11 +90670,11 @@ const PatchSlides = (() => {
         k = L.length > 5 ? 4 : 5,
         cell = 18 * k + 18,
         ox = W / 2 - (L.length * cell) / 2;
-      L.forEach(([g, n], i) => {
+      L.forEach(([g, n, g2], i) => {
         const x = ox + i * cell + 9,
           y = H / 2 - 9 * k + Math.round(Math.sin(t * 3 + i) * 3);
         if (g === "geode") drawGeode(ctx, x, y, k);
-        else drawGem(ctx, g, n, x, y, k, t);
+        else drawGem(ctx, g, n, x, y, k, t, g2);
       });
     } else if (s.art === "icons") {
       ctx.fillStyle = "#0f172a";
@@ -97165,6 +97526,7 @@ window.addEventListener("DOMContentLoaded", () => {
   }, 30000);
 });
 
+
 </script>
   <script>
 /* QUÊTE DE LUMENIA (ACTE I) : moteur de quête, verrous de menus,
@@ -100421,7 +100783,7 @@ window.addEventListener("DOMContentLoaded", () => {
             `<button type="button" data-perf="${k}" class="ui-btn px-2.5 py-1 rounded-md text-[11px] font-semibold border ${PERF_PREF === k ? "bg-sky-900/60 border-sky-500 text-sky-200" : "bg-slate-800 border-slate-600 text-slate-300"}">${l}</button>`
         )
         .join("")}</div>
-            <div class="text-[10px] text-slate-400 mt-1 leading-snug">Auto = Équilibré sur téléphone. <b>Équilibré</b> : animations à 30 i/s, décors allégés. <b>Économie max</b> : 20 i/s, illustrations fixes, sans glitch ni animations décoratives — pour les téléphones peu puissants ou si le jeu plante. Actuel : <b>${["Haute qualité", "Équilibré", "Économie max"][PERF]}</b>.</div>`;
+            <div class="text-[10px] text-slate-400 mt-1 leading-snug">Auto = Équilibré sur téléphone et sur les PC sans accélération graphique (fréquent sous Linux). <b>Équilibré</b> : animations à 30 i/s, décors allégés. <b>Économie max</b> : 20 i/s, illustrations fixes, sans glitch ni animations décoratives — pour les téléphones peu puissants ou si le jeu plante. Actuel : <b>${["Haute qualité", "Équilibré", "Économie max"][PERF]}</b>.</div>`;
       adv.insertAdjacentElement("beforebegin", pf);
       pf.addEventListener("click", e => {
         const b = e.target.closest("[data-perf]");
@@ -102499,6 +102861,10 @@ function vdTick() {
     }
   } catch (e) {}
 }
+// accords au féminin dans les dialogues : {venu|venue}, {petit héros|petite héroïne}…
+function vdGenre(t) {
+  return String(t).replace(/\{([^{}|]*)\|([^{}|]*)\}/g, (_, m, f) => (state.hero && state.hero.genre === "femme" ? f : m));
+}
 function vdSistersIntro(c) {
   const lines = [
     ["HELIA", "Alors tu es {venu|venue}. Jusqu'ici. Jusqu'à nous."],
@@ -102518,7 +102884,7 @@ function vdSistersIntro(c) {
     const [w, t] = lines[i],
       last = i >= lines.length - 1;
     el.className = "vd-ask";
-    el.innerHTML = `<div class="mal-card"><div class="mal-art"><img src="${vdSistersArt(true).toDataURL()}" alt=""></div><div class="mal-body"><div class="mal-who" style="color:${w === "HELIA" ? "#7dd3fc" : "#fdba74"}">${w}</div><p class="mal-txt">${t}</p>
+    el.innerHTML = `<div class="mal-card"><div class="mal-art"><img src="${vdSistersArt(true).toDataURL()}" alt=""></div><div class="mal-body"><div class="mal-who" style="color:${w === "HELIA" ? "#7dd3fc" : "#fdba74"}">${w}</div><p class="mal-txt">${vdGenre(t)}</p>
           <div class="mal-acts"><button type="button" class="ui-btn mal-btn ${last ? "bg-amber-600 hover:bg-amber-500" : "bg-slate-700 hover:bg-slate-600"}" data-a="n">${last ? "⚔️ Affronter les Sœurs Déesses" : "Suivant ▶"}</button></div></div></div>`;
   };
   el.onclick = e => {
@@ -104894,7 +105260,7 @@ function vdStory(lines, witch, endLabel, onEnd) {
     const [w, t] = lines[i],
       last = i >= lines.length - 1;
     el.className = "vd-ask";
-    el.innerHTML = `<div class="mal-card"><div class="mal-art"><img src="${art}" alt=""></div><div class="mal-body"><div class="mal-who" style="color:${col(w)}">${w || "&nbsp;"}</div><p class="mal-txt ${w ? "" : "mal-narr"}">${t}</p>
+    el.innerHTML = `<div class="mal-card"><div class="mal-art"><img src="${art}" alt=""></div><div class="mal-body"><div class="mal-who" style="color:${col(w)}">${w || "&nbsp;"}</div><p class="mal-txt ${w ? "" : "mal-narr"}">${vdGenre(t)}</p>
           <div class="mal-acts"><button type="button" class="ui-btn mal-btn ${last ? "bg-fuchsia-700 hover:bg-fuchsia-600" : "bg-slate-700 hover:bg-slate-600"}" data-a="n">${last ? endLabel : "Suivant ▶"}</button></div></div></div>`;
   };
   el.onclick = e => {
@@ -105805,7 +106171,7 @@ function bagOverflowShow(auto) {
     if (el0) el0.remove();
     return;
   }
-  if (auto && Date.now() < _bagLater) {
+  if (auto && (Date.now() < _bagLater || state.bagNoPopup)) {
     bagBadge();
     return;
   }
@@ -105816,7 +106182,14 @@ function bagOverflowShow(auto) {
     document.body.appendChild(el);
     el.addEventListener("click", e => {
       const b = e.target.closest("[data-bag]");
-      if (!b) return;
+      if (!b) {
+        if (el.dataset.confirm) {
+          el.dataset.confirm = "";
+          bagOverflowShow();
+        }
+        return;
+      }
+      if (b.tagName === "INPUT" && b.dataset.bag !== "nopop||") return;
       const [a, k, key] = b.dataset.bag.split("|");
       if (a === "take") {
         if (!bagTake(k, key)) showToast("🎒 Pas de place : libère un emplacement d'abord.");
@@ -105836,6 +106209,38 @@ function bagOverflowShow(auto) {
         _bagLater = Date.now() + 90000;
         el.remove();
         bagBadge();
+        return;
+      } else if (a === "recall" || a === "sellall") {
+        // action de masse : un 1er clic demande confirmation, le 2e l'exécute
+        if (el.dataset.confirm !== a) {
+          el.dataset.confirm = a;
+          bagOverflowShow();
+          return;
+        }
+        el.dataset.confirm = "";
+        const o = BOF();
+        let g0 = state.or,
+          e0 = state.ressources.eclat_forge || 0,
+          nb = 0;
+        if (a === "recall") {
+          nb = o.eq.length;
+          for (let i = o.eq.length - 1; i >= 0; i--) bagDrop("eq", i);
+        } else {
+          Object.keys(o.res).forEach(id => {
+            if (o.res[id] > 0) nb++;
+            bagDrop("res", id);
+          });
+          o.eq.forEach(it => (state.or += prixVenteEquip(it)));
+          nb += o.eq.length;
+          o.eq.length = 0;
+        }
+        const e1 = (state.ressources.eclat_forge || 0) - e0;
+        showToast(
+          `${a === "recall" ? "♻️" : "💰"} ${nb} butin${nb > 1 ? "s" : ""} ${a === "recall" ? "recyclé" : "vendu"}${nb > 1 ? "s" : ""} : +${(state.or - g0).toLocaleString("fr-FR")} or${e1 ? ` · +${e1} 🔸` : ""}`
+        );
+      } else if (a === "nopop") {
+        state.bagNoPopup = !!b.checked;
+        saveGame();
         return;
       }
       try {
@@ -105890,6 +106295,20 @@ function bagOverflowShow(auto) {
         <div class="flex items-center gap-3"><div class="text-3xl">🎒</div><div><div class="text-base font-bold text-amber-300">Ton sac est plein !</div><div class="text-xs text-slate-300">Tu n'as pas de place pour ${n > 1 ? "ces " + n + " butins" : "ce butin"}. Souhaites-tu garder un de ces objets ou ressources ? Rien n'est détruit : ils t'attendent ici le temps de faire de la place. <span class="text-slate-400">(${getUsedBagSlots()}/${getMaxBagSlots()} · ${bagRoomTxt()})</span></div></div></div>
         ${canUp ? `<div class="text-xs rounded-lg bg-amber-950/50 border border-amber-700/50 p-2 flex items-center gap-2"><span class="flex-1">💡 Tu peux agrandir ton sac : +${BAG_STEP} places pour ${cost.toLocaleString("fr-FR")} <i class=pxi-or></i> (${n0}/${BAG_MAX_UPG}).</span><button type="button" data-bag="up||" class="ui-btn px-2.5 py-1 rounded-md text-[11px] font-bold ${state.or >= cost ? "bg-amber-600 hover:bg-amber-500 text-slate-900" : "bg-slate-800 text-slate-500"}">Agrandir</button></div>` : ""}
         <div class="max-h-[46vh] overflow-y-auto pr-1">${rows}</div>
+        ${(() => {
+          const neq = o.eq.length,
+            nres = Object.values(o.res).filter(q => q > 0).length,
+            cf = el.dataset.confirm,
+            gRec = o.eq.reduce((a, it) => a + prixVente((RA[it.rarete] || {}).valeurOr || 0), 0),
+            gSell =
+              o.eq.reduce((a, it) => a + prixVenteEquip(it), 0) +
+              Object.entries(o.res).reduce((a, [id, q]) => a + Math.round(prixVenteRes(R[id] || { valeurOr: 0 }) * q * 0.5), 0),
+            rare = o.eq.filter(it => ((RA[it.rarete] || {}).ordre || 1) >= 4).length,
+            btn = (act, lbl, conf, cls) =>
+              `<button type="button" data-bag="${act}||" class="ui-btn flex-1 px-3 py-2 rounded-lg text-xs font-bold text-white ${cf === act ? "" : cls}" style="${cf === act ? "background:#be123c;border:1px solid #fb7185" : ""}">${cf === act ? conf : lbl}</button>`;
+          return `<div class="flex flex-wrap gap-2">${neq ? btn("recall", `♻️ Tout recycler (${neq} objet${neq > 1 ? "s" : ""})`, `✔ Confirmer : recycler ${neq} objet${neq > 1 ? "s" : ""}${rare ? ` dont ${rare} Légendaire${rare > 1 ? "s" : ""} ou +` : ""} (+${neq} 🔸 +${gRec.toLocaleString("fr-FR")} or)`, "bg-slate-700 hover:bg-slate-600 text-slate-100") : ""}${neq + nres ? btn("sellall", `💰 Tout vendre (${neq + nres})`, `✔ Confirmer : tout vendre${rare ? `, dont ${rare} Légendaire${rare > 1 ? "s" : ""} ou +` : ""} (+${gSell.toLocaleString("fr-FR")} or)`, "bg-amber-600 hover:bg-amber-500 text-white") : ""}</div>`;
+        })()}
+        <label class="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer"><input type="checkbox" data-bag="nopop||" ${state.bagNoPopup ? "checked" : ""} class="accent-amber-400"> Ne plus ouvrir cette fenêtre automatiquement (le badge 🎒 en bas à droite reste là)</label>
         <div class="flex flex-wrap gap-2 justify-end"><button type="button" data-bag="later||" class="ui-btn px-3 py-2 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300">Plus tard</button><button type="button" data-bag="inv||" class="ui-btn px-3 py-2 rounded-lg text-xs font-bold bg-sky-700 hover:bg-sky-600 text-white">🎒 Faire de la place</button><button type="button" data-bag="all||" class="ui-btn px-3 py-2 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-600 text-white">Tout prendre (selon la place)</button></div></div>`;
   bagBadge();
 }
@@ -105952,6 +106371,7 @@ setInterval(() => {
       bagOverflowCount() &&
       !document.getElementById("bag-of") &&
       Date.now() >= _bagLater &&
+      !state.bagNoPopup &&
       state.activeView !== "inventaire" &&
       !(state.expedition && state.expedition.combat) &&
       !window.__lumIntroOn &&
@@ -106901,7 +107321,43 @@ function sncDrawBalcony(x, t) {
 
 /* Panneaux */
 let _snTab = null,
-  _snRiftRaf = 0;
+  _snRiftRaf = 0,
+  _snSig = "",
+  _snSilent = 0;
+// empreinte de ce qu'affiche le panneau ouvert : s'il change (présage accompli, minuteur, nouveau jour,
+// Poussière gagnée…), on le redessine sans attendre que le joueur relance le jeu
+function sncSig() {
+  try {
+    if (_snTab === "vue") {
+      const now = Date.now();
+      return (
+        sncDay() +
+        "|" +
+        sncPresages()
+          .map(p => `${p.k}${p.b}${p.on ? 1 : 0}${p.done ? 1 : 0}${p.until ? Math.ceil((p.until - now) / 60000) : ""}`)
+          .join(",") +
+        "|" +
+        JSON.stringify(typeof sncWeek === "function" ? sncWeek() : "")
+      );
+    }
+    if (_snTab === "obs") return (state.ressources.poussiere_etoile || 0) + "|" + JSON.stringify(SNC().cons) + "|" + SNC_CONS.map(c => (c.lit() ? 1 : 0)).join("");
+  } catch (e) {}
+  return "";
+}
+setInterval(() => {
+  try {
+    if (_snTab !== "vue" && _snTab !== "obs") return;
+    const box = document.getElementById("snc-panel");
+    if (!box || !box.offsetParent || sncSig() === _snSig) return;
+    const t = _snTab;
+    _snTab = null;
+    _snSilent = 1;
+    sncOpen(t);
+  } catch (e) {
+  } finally {
+    _snSilent = 0;
+  }
+}, 3000);
 function sncOpen(tab) {
   _snTab = _snTab === tab ? null : tab;
   const box = document.getElementById("snc-panel");
@@ -106912,8 +107368,9 @@ function sncOpen(tab) {
     return;
   }
   try {
-    RetroAudio.cursor();
+    if (!_snSilent) RetroAudio.cursor();
   } catch (e) {}
+  _snSig = sncSig();
   const dust = state.ressources.poussiere_etoile || 0,
     B = id => UNIVERS_CONFIG.biomes.find(b => b.id === id) || { nom: id };
   const hd = (ic, t, sub) =>
@@ -107708,7 +108165,15 @@ window.addEventListener("DOMContentLoaded", () => {
    Remplace les gravures : une gravure devient une gemme de niveau 2 sertie (joaMigrate). */
 // géodes d'appoint : chance par essai de minage (Minage, Mine d'Éclats) et par boss vaincu.
 // La vraie source est le Golem de Géodes (jeu.js : GOLEM_CHANCE, GOLEM_GEODES).
-const JOA_GEODE = { minage: 0.005, minageAuto: 0.0015, boss: 0.15 };
+const JOA_GEODE = { minage: 0.0025, minageAuto: 0.0008, boss: 0.08 };
+// une géode sur trois (environ) ne contient rien
+const JOA_VIDE = 0.3;
+// couleurs plus ou moins rares à la taille (les plus fortes sont les plus rares)
+const GEM_POIDS = { sagesse: 22, fortune: 22, vampire: 18, rempart: 18, celerite: 10, ferocite: 10 };
+// échange : 5 gemmes brutes (niv. 1) au choix contre 1 gemme brute de la couleur voulue
+const JOA_ECHANGE = 5;
+// gemme Duo : 3 gemmes parfaites d'une couleur + 2 parfaites d'une autre
+const DUO = { main: 3.75, sec: 1.6, or: 25000000, eclats: 500000, niv: 60, max: 3, xp: 3000 };
 const GEMMES = {
   vampire: {
     nom: "Rubis de sang",
@@ -107866,26 +108331,35 @@ function joaDeblocages() {
   return out.sort((a, b) => a[0] - b[0]);
 }
 
+// n = 6 : gemme Duo (s = couleur secondaire)
 function gemVal(g, n) {
-  return GEMMES[g].val * GEM_MULT[n - 1];
+  return n === 6 ? GEMMES[g].val * DUO.main : GEMMES[g].val * GEM_MULT[n - 1];
 }
-function gemDesc(g, n) {
+function gemDesc(g, n, s) {
+  if (n === 6 && GEMMES[s]) return `${GEMMES[g].txt(gemVal(g, 6))} ${GEMMES[s].txt(GEMMES[s].val * DUO.sec)}`;
   return GEMMES[g].txt(gemVal(g, n));
 }
-function gemName(g, n) {
+function gemMot(g) {
+  return GEMMES[g].nom.split(" ")[0];
+}
+function gemName(g, n, s) {
+  if (n === 6 && GEMMES[s]) return `Duo ${gemMot(g)}-${gemMot(s)}`;
   return `${GEMMES[g].nom} ${GEM_NIV[n - 1]}`;
+}
+function gemKey(g, n, s) {
+  return n === 6 ? `${g}:6:${s}` : `${g}:${n}`;
 }
 function joaState() {
   if (!state.joaillerie) state.joaillerie = { sac: {} };
   if (!state.joaillerie.sac) state.joaillerie.sac = {};
   return state.joaillerie;
 }
-function gemCount(g, n) {
-  return joaState().sac[g + ":" + n] || 0;
+function gemCount(g, n, s2) {
+  return joaState().sac[gemKey(g, n, s2)] || 0;
 }
-function gemAdd(g, n, q) {
+function gemAdd(g, n, q, s2) {
   const s = joaState().sac,
-    k = g + ":" + n;
+    k = gemKey(g, n, s2);
   s[k] = Math.max(0, (s[k] || 0) + q);
   if (!s[k]) delete s[k];
 }
@@ -107899,7 +108373,9 @@ function chassesOf(it) {
 function applyGemmes(out) {
   Object.values(state.equipementPorte || {}).forEach(it => {
     (it && it.chasses ? it.chasses : []).forEach(c => {
-      if (c && GEMMES[c.g]) GEMMES[c.g].apply(out, gemVal(c.g, c.n));
+      if (!c || !GEMMES[c.g]) return;
+      GEMMES[c.g].apply(out, gemVal(c.g, c.n));
+      if (c.n === 6 && GEMMES[c.s]) GEMMES[c.s].apply(out, GEMMES[c.s].val * DUO.sec);
     });
   });
   return out;
@@ -107997,9 +108473,35 @@ function gemPixels(g, n) {
   }
   return (_gemCache[key] = px);
 }
-// x, y = coin haut-gauche ; s = taille d'un pixel ; t = temps (scintillement)
-function drawGem(ctx, g, n, x, y, s, t) {
-  const G = GEMMES[g];
+// gemme Duo : la taille de la couleur principale, en dégradé de la couleur principale (haut-gauche)
+// vers la secondaire (bas-droite), par paliers avec un tramage pour garder l'esprit pixel art
+function hxMix(a, b, t) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)),
+    A = p(a),
+    B = p(b);
+  return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+function gemPixelsDuo(g, g2) {
+  const key = "duo" + g + g2;
+  if (_gemCache[key]) return _gemCache[key];
+  const A = GEMMES[g].c,
+    B = GEMMES[g2].c,
+    bayer = [0, 0.5, 0.75, 0.25];
+  return (_gemCache[key] = gemPixels(g, 5).map(([x, y, col]) => {
+    const i = A.indexOf(col);
+    if (i < 0) return [x, y, col];
+    // position le long de la diagonale, de 0 (haut-gauche) à 1 (bas-droite)
+    const d = Math.max(0, Math.min(1, (x + y - 11) / 14)),
+      lv = d * 4,
+      st = Math.floor(lv) + (lv - Math.floor(lv) > bayer[(x % 2) * 2 + (y % 2)] ? 1 : 0);
+    return [x, y, hxMix(A[i], B[i], Math.min(4, st) / 4)];
+  }));
+}
+// x, y = coin haut-gauche ; s = taille d'un pixel ; t = temps (scintillement) ; g2 = couleur secondaire (Duo)
+function drawGem(ctx, g, n, x, y, s, t, g2) {
+  const G = GEMMES[g],
+    duo = n === 6 && GEMMES[g2];
+  if (duo) n = 5;
   if (n >= 4) {
     const r = GEM_N * s * (n === 5 ? 0.75 : 0.62),
       cx = x + 9 * s,
@@ -108010,7 +108512,17 @@ function drawGem(ctx, g, n, x, y, s, t) {
     ctx.fillStyle = gr;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
-  gemPixels(g, n).forEach(([px, py, col]) => {
+  if (duo) {
+    const r = GEM_N * s * 0.85,
+      cx = x + 9 * s,
+      cy = y + 9 * s,
+      gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    gr.addColorStop(0, GEMMES[g2].c[3] + "66");
+    gr.addColorStop(1, GEMMES[g2].c[3] + "00");
+    ctx.fillStyle = gr;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+  (duo ? gemPixelsDuo(g, g2) : gemPixels(g, n)).forEach(([px, py, col]) => {
     ctx.fillStyle = col;
     ctx.fillRect(x + px * s, y + py * s, s, s);
   });
@@ -108051,8 +108563,8 @@ function drawGeode(ctx, x, y, s) {
   });
 }
 // petites gemmes HTML : <canvas data-gem="vampire:3">
-function gemCv(g, n, sz) {
-  return `<canvas class="joa-gcv" width="${GEM_N * 2}" height="${GEM_N * 2}" style="width:${sz || 36}px;height:${sz || 36}px" data-gem="${g}:${n}"></canvas>`;
+function gemCv(g, n, sz, g2) {
+  return `<canvas class="joa-gcv" width="${GEM_N * 2}" height="${GEM_N * 2}" style="width:${sz || 36}px;height:${sz || 36}px" data-gem="${gemKey(g, n, g2)}"></canvas>`;
 }
 function geodeCv(sz) {
   return `<canvas class="joa-gcv" width="${GEM_N * 2}" height="${GEM_N * 2}" style="width:${sz || 36}px;height:${sz || 36}px" data-gem="geode"></canvas>`;
@@ -108062,8 +108574,8 @@ function joaPaintGems(root) {
     const x = cv.getContext("2d");
     x.clearRect(0, 0, cv.width, cv.height);
     if (cv.dataset.gem === "geode") return drawGeode(x, 0, 0, 2);
-    const [g, n] = cv.dataset.gem.split(":");
-    drawGem(x, g, +n, 0, 0, 2, performance.now() / 1000);
+    const [g, n, g2] = cv.dataset.gem.split(":");
+    drawGem(x, g, +n, 0, 0, 2, performance.now() / 1000, g2);
   });
 }
 
@@ -108179,12 +108691,27 @@ function joaBenchLoop() {
       x.fillRect(0, 0, 480, 240);
     }
   } else if (fx && fx.kind === "fusion") {
-    drawGem(x, fx.g, fx.n, ox, oy + bob, S, t);
+    drawGem(x, fx.g, fx.n, ox, oy + bob, S, t, fx.s);
+  } else if (fx && fx.kind === "vide" && age < 0.7) {
+    const sh = Math.round(Math.sin(age * 70) * 2);
+    drawGeode(x, ox + sh, oy + bob, S);
+  } else if (fx && fx.kind === "vide" && age < 1.4) {
+    if (!fx.burst) {
+      fx.burst = 1;
+      for (let i = 0; i < 30; i++) {
+        const a = Math.random() * 6.28,
+          v = 30 + Math.random() * 70;
+        JOA.parts.push({ x: ox + 9 * S, y: oy + 9 * S, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 20, life: 1, col: ["#4b3f35", "#6e5f52", "#93826f", "#231c17"][i % 4] });
+      }
+    }
   } else if (JOA.show) {
     const s = JOA.show;
     if (s.g === "geode") drawGeode(x, ox, oy + bob, S);
+    else if (s.duo) {
+      drawGem(x, s.g, 6, ox, oy + bob, S, t, s.s);
+    }
     else if (s.trio) [-1, 0, 1].forEach(d => drawGem(x, s.g, s.n, ox + 9 * S * 0.15 + d * 50, oy + 18 * S * 0.25 + bob, S * 0.75, t));
-    else drawGem(x, s.g, s.n, ox, oy + bob, S, t);
+    else drawGem(x, s.g, s.n, ox, oy + bob, S, t, s.s);
   }
   JOA.parts = JOA.parts.filter(p => (p.life -= dt) > 0);
   JOA.parts.forEach(p => {
@@ -108220,7 +108747,7 @@ function joaCss() {
   const st = document.createElement("style");
   st.id = "joa-css";
   st.textContent = `
-.joa-sub{grid-template-columns:repeat(3,minmax(0,1fr))}
+.joa-sub{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .joa-gcv{image-rendering:pixelated;display:block}
 .joa-sac{display:grid;grid-template-columns:auto repeat(5,1fr);gap:3px;align-items:center}
 .joa-sac .nm{font-size:10px;font-weight:700;padding-right:4px;line-height:1.15}
@@ -108250,6 +108777,32 @@ function joaCss() {
 .th-parch .joa-fus .slot{background:rgba(255,248,230,.45);border-color:rgba(120,80,40,.3)}
 `;
   document.head.appendChild(st);
+}
+function gemTirage() {
+  const tot = Object.values(GEM_POIDS).reduce((a, v) => a + v, 0);
+  let r = Math.random() * tot;
+  for (const g in GEM_POIDS) if ((r -= GEM_POIDS[g]) < 0) return g;
+  return "sagesse";
+}
+// gemmes Duo du personnage : dans la sacoche et serties sur tout l'équipement
+function joaDuoCount() {
+  let n = Object.entries(joaState().sac).reduce((a, [k, v]) => a + (k.split(":")[1] === "6" ? v : 0), 0);
+  allRenfortItems().forEach(({ it }) => (it.chasses || []).forEach(c => c && c.n === 6 && n++));
+  return n;
+}
+// les 5 gemmes brutes prises pour un échange : d'abord les couleurs dont on a le plus
+function joaEchangePioche(cible) {
+  const stock = Object.keys(GEMMES)
+      .filter(g => g !== cible)
+      .map(g => [g, gemCount(g, 1)]),
+    pris = {};
+  for (let k = 0; k < JOA_ECHANGE; k++) {
+    stock.sort((a, b) => b[1] - a[1]);
+    if (!stock[0] || stock[0][1] < 1) return null;
+    stock[0][1]--;
+    pris[stock[0][0]] = (pris[stock[0][0]] || 0) + 1;
+  }
+  return pris;
 }
 function joaTotalGemmes() {
   return Object.values(joaState().sac).reduce((a, v) => a + v, 0);
@@ -108306,20 +108859,76 @@ function joaSacHtml(mode) {
       return `<span class="nm">${GRAVURES[g].ic} ${G.nom}</span>${cells}`;
     })
     .join("");
-  return `<div class="melvor-card p-3 space-y-2"><div class="flex items-center justify-between"><div class="text-xs font-bold text-white">💎 Sacoche du joaillier</div><span class="text-[10px] text-slate-400">${joaTotalGemmes()} gemme(s)</span></div><div class="joa-sac">${head}${rows}</div></div>`;
+  const duos = Object.entries(joaState().sac).filter(([k, q]) => q && k.split(":")[1] === "6");
+  const duoRow = duos.length
+    ? `<div class="pt-1"><div class="text-[10px] font-bold text-amber-300 uppercase tracking-wider mb-1">✦ Gemmes Duo</div><div class="flex flex-wrap gap-1">${duos
+        .map(([k, q]) => {
+          const [g, , g2] = k.split(":"),
+            pick = mode === "sertir",
+            sel = mode === "sertir" && joaPick === k;
+          return `<span class="joa-cell ${pick ? "pick" : ""} ${sel ? "sel" : ""}" style="width:46px" ${pick ? `data-joa-pick="${k}"` : ""} title="${gemName(g, 6, g2)} : ${gemDesc(g, 6, g2)}">${gemCv(g, 6, 34, g2)}<b>${q}</b></span>`;
+        })
+        .join("")}</div></div>`
+    : "";
+  return `<div class="melvor-card p-3 space-y-2"><div class="flex items-center justify-between"><div class="text-xs font-bold text-white">💎 Sacoche du joaillier</div><span class="text-[10px] text-slate-400">${joaTotalGemmes()} gemme(s)</span></div><div class="joa-sac">${head}${rows}</div>${duoRow}</div>`;
 }
 function joaTaillerPanel() {
   const geo = state.ressources.geode || 0,
     M = joaMastery();
   const bonus = [M.double ? `${Math.round(M.double * 100)} % de 2ᵉ gemme` : "", M.niv2 ? `${Math.round(M.niv2 * 100)} % de gemme dégrossie` : ""].filter(Boolean).join(" • ");
   return `<div class="melvor-card p-3 space-y-2">
-      <div class="flex items-center gap-3">${geodeCv(48)}<div><div class="text-xs font-bold text-white">🪨 Tailler une géode <span class="text-[10px] font-normal text-violet-300">+${JOA_XP.taille} XP</span></div><div class="text-[11px] text-slate-400">Chaque géode cache une gemme brute (niv. 1) au hasard parmi les six.</div>${bonus ? `<div class="text-[11px] text-emerald-300">🏅 ${bonus}</div>` : ""}</div></div>
+      <div class="flex items-center gap-3">${geodeCv(48)}<div><div class="text-xs font-bold text-white">🪨 Tailler une géode <span class="text-[10px] font-normal text-violet-300">+${JOA_XP.taille} XP</span></div><div class="text-[11px] text-slate-400">Une géode cache une gemme brute (niv. 1)… ou rien du tout : environ <b class="text-slate-200">${Math.round(JOA_VIDE * 100)} %</b> sont vides. Le Grenat et la Topaze sont les plus rares.</div>${bonus ? `<div class="text-[11px] text-emerald-300">🏅 ${bonus}</div>` : ""}</div></div>
       <div class="flex flex-wrap gap-1.5 text-[11px]">${matSlot("geode", 1)}</div>
       <div class="grid grid-cols-2 gap-1.5"><button type="button" data-joa-act="taille" class="ui-btn py-2 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white" ${geo ? "" : "disabled"}>Tailler</button>
       <button type="button" data-joa-act="tailleTout" class="ui-btn py-2 rounded-lg text-xs font-bold bg-slate-700 hover:bg-slate-600 text-white" ${geo > 1 ? "" : "disabled"}>Tout tailler (${geo})</button></div></div>
     <div class="melvor-card p-3 space-y-1.5"><div class="text-xs font-bold text-white">📍 Où trouver des géodes</div>
-      <div class="flex flex-wrap gap-1.5"><span class="joa-pill">🪨 Golem de Géodes (Mines d'Obsidienne)</span><span class="joa-pill">⛏️ Minage</span><span class="joa-pill">🔸 Mine d'Éclats</span><span class="joa-pill">💀 Boss (rare)</span></div>
+      <div class="flex flex-wrap gap-1.5"><span class="joa-pill">🪨 Golem de Géodes (Mines d'Obsidienne, Néant)</span><span class="joa-pill">⛏️ Minage</span><span class="joa-pill">🔸 Mine d'Éclats</span><span class="joa-pill">💀 Boss (rare)</span></div>
       <div class="text-[11px] text-slate-400">Fusionne 3 gemmes identiques pour monter d'un niveau : le niveau 2 vaut une ancienne gravure, le niveau 5 la triple.</div></div>`;
+}
+let joaEch = "ferocite",
+  joaDuoA = "ferocite",
+  joaDuoB = "vampire";
+function joaGemChoix(attr, cur, n) {
+  return `<div class="grid gap-1" style="grid-template-columns:repeat(6,minmax(0,1fr))">${Object.keys(GEMMES)
+    .map(g => `<button type="button" ${attr}="${g}" title="${GEMMES[g].nom}" class="ui-btn joa-cell pick ${g === cur ? "sel" : ""}" style="height:52px">${gemCv(g, n, 34)}<b>${gemCount(g, n)}</b></button>`)
+    .join("")}</div>`;
+}
+function joaEchangePanel() {
+  const pris = joaEchangePioche(joaEch),
+    slots = [];
+  if (pris) Object.entries(pris).forEach(([g, q]) => { for (let k = 0; k < q; k++) slots.push(`<span class="slot ok">${gemCv(g, 1, 40)}</span>`); });
+  else for (let k = 0; k < JOA_ECHANGE; k++) slots.push(`<span class="slot ko">${gemCv("sagesse", 1, 40)}</span>`);
+  const dispo = Object.keys(GEMMES).filter(g => g !== joaEch).reduce((a, g) => a + gemCount(g, 1), 0),
+    nb = Math.floor(dispo / JOA_ECHANGE);
+  return `<div class="melvor-card p-3 space-y-3">
+      <div class="text-xs font-bold text-white">🔄 Échange de gemmes brutes</div>
+      <div class="text-[11px] text-slate-400">${JOA_ECHANGE} gemmes brutes (niv. 1) de n'importe quelle couleur contre 1 gemme brute de la couleur de ton choix. Seulement pour les gemmes brutes. Le jeu prend d'abord les couleurs dont tu as le plus.</div>
+      <div class="text-[11px] font-bold text-slate-300">Couleur voulue</div>${joaGemChoix("data-joa-ech", joaEch, 1)}
+      <div class="joa-fus">${slots.join("")}<span class="joa-arrow">➜</span><span class="slot res">${gemCv(joaEch, 1, 46)}</span></div>
+      <div class="text-[11px] text-slate-300 text-center">${gemName(joaEch, 1)} : ${gemDesc(joaEch, 1)}</div>
+      <div class="grid grid-cols-2 gap-1.5"><button type="button" data-joa-act="echange" class="ui-btn py-2 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white" ${pris ? "" : "disabled"}>Échanger (${dispo} dispo.)</button>
+      <button type="button" data-joa-act="echangeTout" class="ui-btn py-2 rounded-lg text-xs font-bold bg-slate-700 hover:bg-slate-600 text-white" ${nb > 1 ? "" : "disabled"}>Tout échanger (×${nb})</button></div></div>`;
+}
+function joaDuoPanel() {
+  const A = joaDuoA,
+    B = joaDuoB,
+    qa = gemCount(A, 5),
+    qb = gemCount(B, 5),
+    nb = joaDuoCount(),
+    lk = joaMet().niveau < DUO.niv,
+    meme = A === B,
+    ok = !lk && !meme && qa >= 3 && qb >= 2 && nb < DUO.max;
+  const sl = (g, q, i) => `<span class="slot ${i < q ? "ok" : "ko"}">${gemCv(g, 5, 42)}</span>`;
+  return `<div class="melvor-card p-3 space-y-3">
+      <div class="flex items-center justify-between gap-2"><div class="text-xs font-bold text-white">✦ Gemme Duo</div><span class="joa-pill">Gemmes Duo : ${nb} / ${DUO.max}</span></div>
+      <div class="text-[11px] text-slate-400">3 gemmes parfaites d'une couleur + 2 parfaites d'une autre : la stat principale est amplifiée (×${String(DUO.main).replace(".", ",")} au lieu de ×3), la secondaire vaut une gemme taillée. ${DUO.max} gemmes Duo au maximum par personnage, serties comprises.</div>
+      <div class="text-[11px] font-bold text-slate-300">Stat principale (3 gemmes)</div>${joaGemChoix("data-joa-duoa", A, 5)}
+      <div class="text-[11px] font-bold text-slate-300">Stat secondaire (2 gemmes)</div>${joaGemChoix("data-joa-duob", B, 5)}
+      <div class="joa-fus">${[0, 1, 2].map(i => sl(A, qa, i)).join("")}<span class="joa-arrow">+</span>${[0, 1].map(i => sl(B, qb, i)).join("")}<span class="joa-arrow">➜</span><span class="slot res ${ok ? "" : "lock"}">${gemCv(A, 6, 46, B)}</span></div>
+      ${meme ? `<div class="joa-lock">Choisis deux couleurs différentes.</div>` : `<div class="melvor-card p-2 text-[11px]"><div class="text-amber-300 font-bold">${gemName(A, 6, B)}</div><div class="text-slate-200">${gemDesc(A, 6, B)}</div></div>`}
+      ${lk ? `<div class="joa-lock">🔒 Joaillerie niv. ${DUO.niv}</div>` : nb >= DUO.max ? `<div class="joa-lock">Tu as déjà ${DUO.max} gemmes Duo sur ce personnage.</div>` : ""}
+      <div class="flex flex-wrap gap-1.5 text-[11px]">${goldSlot(DUO.or)}${matSlot("eclat_forge", DUO.eclats)}</div>
+      <button type="button" data-joa-act="duo" class="ui-btn w-full py-2 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white" ${ok ? "" : "disabled"}>Créer la gemme Duo (${Math.min(qa, 3)}/3 + ${Math.min(qb, 2)}/2)</button></div>`;
 }
 function joaSertirPanel(items) {
   const sel = items.find(x => x.it.uid === joaSel);
@@ -108334,10 +108943,10 @@ function joaSertirPanel(items) {
   for (let i = 0; i < max; i++) {
     const c = ch[i];
     if (c)
-      rows.push(`<div class="joa-chasse pleine"><span class="joa-ring">${gemCv(c.g, c.n, 40)}</span><div class="flex-1 min-w-0"><div class="text-xs font-bold text-amber-300">${gemName(c.g, c.n)}</div><div class="text-[11px] text-slate-300">${gemDesc(c.g, c.n)}</div></div>
+      rows.push(`<div class="joa-chasse pleine"><span class="joa-ring">${gemCv(c.g, c.n, 40, c.s)}</span><div class="flex-1 min-w-0"><div class="text-xs font-bold text-amber-300">${gemName(c.g, c.n, c.s)}</div><div class="text-[11px] text-slate-300">${gemDesc(c.g, c.n, c.s)}</div></div>
         <div class="flex flex-col items-center gap-1">${matSlot("eclat_forge", dcout)}<button type="button" data-joa-act="dessertir" data-i="${i}" class="ui-btn px-2 py-1 rounded-md text-[10px] font-bold bg-slate-700 hover:bg-slate-600 text-white">Dessertir</button></div></div>`);
     else if (i < ch.length)
-      rows.push(`<div class="joa-chasse"><span class="joa-ring vide"></span><div class="flex-1 min-w-0"><div class="text-xs font-bold text-white">Châsse libre</div><div class="text-[11px] text-slate-400">${joaPick ? `Prête pour : <b class="text-amber-300">${gemName(joaPick.split(":")[0], +joaPick.split(":")[1])}</b>` : "Choisis une gemme dans la sacoche."}</div></div>
+      rows.push(`<div class="joa-chasse"><span class="joa-ring vide"></span><div class="flex-1 min-w-0"><div class="text-xs font-bold text-white">Châsse libre</div><div class="text-[11px] text-slate-400">${joaPick ? `Prête pour : <b class="text-amber-300">${gemName(joaPick.split(":")[0], +joaPick.split(":")[1], joaPick.split(":")[2])}</b>` : "Choisis une gemme dans la sacoche."}</div></div>
         <button type="button" data-joa-act="sertir" data-i="${i}" class="ui-btn px-3 py-2 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white" ${joaPick ? "" : "disabled"}>Sertir</button></div>`);
     else {
       const need = i === 1 ? Math.max(JOA_CHASSE2_NIV, JOA_CHASSE_NIV[it.rarete] || 1) : JOA_CHASSE_NIV[it.rarete] || 1,
@@ -108376,8 +108985,10 @@ function renderJoaillerieView() {
   if (!joaSel || !items.some(x => x.it.uid === joaSel)) joaSel = items.length ? items[0].it.uid : null;
   const sub = [
     ["tailler", "🪨", "Tailler", "Géodes → gemmes"],
+    ["echange", "🔄", "Échange", "5 brutes → 1 au choix"],
     ["sertir", "💍", "Sertir", "Châsses de l'équipement"],
     ["fusion", "⚗️", "Fusion", "3 gemmes → 1 meilleure"],
+    ["duo", "✦", "Duo", "Gemme à deux stats"],
   ]
     .map(([k, ic, t, d]) => `<button type="button" class="fm-tab ui-btn ${joaSub === k ? "on" : ""}" data-joa-sub="${k}"><span class="fm-ic">${ic}</span><span><b>${t}</b><small>${d}</small></span></button>`)
     .join("");
@@ -108386,7 +108997,7 @@ function renderJoaillerieView() {
     const list = items
       .map(({ it, where }) => {
         const ch = chassesOf(it),
-          gems = ch.filter(Boolean).map(c => gemCv(c.g, c.n, 18)).join("");
+          gems = ch.filter(Boolean).map(c => gemCv(c.g, c.n, 18, c.s)).join("");
         return `<button type="button" data-joa-it="${it.uid}" class="ui-btn w-full block text-left p-2.5 rounded-lg border ${it.uid === joaSel ? "bg-slate-800 border-amber-400" : "bg-slate-900/60 border-slate-700 hover:border-slate-500"} rarity-${it.rarete}">
           <div class="flex items-center justify-between gap-2 text-xs"><span class="font-semibold truncate flex items-center gap-1.5"><span style="font-size:20px;line-height:1;display:inline-flex">${eqIco(it)}</span>${it.nom}</span><span class="shrink-0 flex gap-0.5">${gems}${"<span class='joa-pill' style='padding:0 5px'>◯</span>".repeat(Math.max(0, chassesMax(it) - ch.filter(Boolean).length))}</span></div>
           <div class="text-[10px] text-slate-400">${where} • ${(UNIVERS_CONFIG.raretes[it.rarete] || {}).nom || it.rarete} • ${ch.length}/${chassesMax(it)} châsse(s)</div></button>`;
@@ -108396,7 +109007,15 @@ function renderJoaillerieView() {
     right = joaSertirPanel(items);
     const s = items.find(x => x.it.uid === joaSel),
       c = s && chassesOf(s.it).find(Boolean);
-    JOA.show = joaPick ? { g: joaPick.split(":")[0], n: +joaPick.split(":")[1] } : c ? { g: c.g, n: c.n } : null;
+    JOA.show = joaPick ? { g: joaPick.split(":")[0], n: +joaPick.split(":")[1], s: joaPick.split(":")[2] } : c ? { g: c.g, n: c.n, s: c.s } : null;
+  } else if (joaSub === "echange") {
+    left = joaSacHtml("echange");
+    right = joaEchangePanel();
+    JOA.show = { g: joaEch, n: 1 };
+  } else if (joaSub === "duo") {
+    left = joaSacHtml("duo");
+    right = joaDuoPanel();
+    JOA.show = { g: joaDuoA, n: 6, s: joaDuoB };
   } else if (joaSub === "fusion") {
     left = joaSacHtml("fusion");
     right = joaFusionPanel();
@@ -108438,6 +109057,16 @@ function renderJoaillerieView() {
       rr();
     })
   );
+  [["data-joa-ech", v => (joaEch = v)], ["data-joa-duoa", v => (joaDuoA = v)], ["data-joa-duob", v => (joaDuoB = v)]].forEach(([at, set]) =>
+    root.querySelectorAll(`[${at}]`).forEach(b =>
+      b.addEventListener("click", () => {
+        set(b.getAttribute(at));
+        JOA.fx = null;
+        RetroAudio.cursor();
+        rr();
+      })
+    )
+  );
   root.querySelectorAll("[data-joa-act]").forEach(b => b.addEventListener("click", () => joaAct(b.dataset.joaAct, +b.dataset.i || 0)));
 }
 function joaPayEclats(n) {
@@ -108456,19 +109085,58 @@ function joaAct(a, i) {
     const nb = a === "taille" ? 1 : state.ressources.geode || 0;
     if (!nb || (state.ressources.geode || 0) < 1) return showToast("Aucune géode à tailler.");
     const got = {};
-    let last = null;
+    let last = null,
+      vides = 0;
     for (let k = 0; k < nb; k++) {
+      if (Math.random() < JOA_VIDE) {
+        vides++;
+        continue;
+      }
       const n = Math.random() < (M.niv2 || 0) ? 2 : 1,
         q = Math.random() < (M.double || 0) ? 2 : 1,
-        g = keys[Math.floor(Math.random() * keys.length)];
+        g = gemTirage();
       gemAdd(g, n, q);
       got[g + ":" + n] = (got[g + ":" + n] || 0) + q;
       last = [g, n];
     }
     state.ressources.geode -= nb;
     joaXp(JOA_XP.taille * nb);
-    joaFx("taille", { g: last[0], n: last[1], txt: nb === 1 ? GEMMES[last[0]].nom + " !" : `${nb} géodes taillées !` });
-    showToast(`🪨 ${Object.entries(got).map(([k, q]) => `${q}× ${gemName(k.split(":")[0], +k.split(":")[1])}`).join(", ")}`);
+    if (!last) joaFx("vide", { txt: "Cette géode est vide…" });
+    else joaFx("taille", { g: last[0], n: last[1], txt: nb === 1 ? GEMMES[last[0]].nom + " !" : `${nb} géodes taillées !` });
+    const liste = Object.entries(got).map(([k, q]) => `${q}× ${gemName(k.split(":")[0], +k.split(":")[1])}`);
+    if (vides) liste.push(nb === 1 ? "Cette géode est vide…" : `${vides} géode${vides > 1 ? "s" : ""} vide${vides > 1 ? "s" : ""}`);
+    showToast(`🪨 ${liste.join(", ")}`);
+  } else if (a === "echange" || a === "echangeTout") {
+    let nb = 0;
+    const max = a === "echange" ? 1 : 1e9;
+    while (nb < max) {
+      const pris = joaEchangePioche(joaEch);
+      if (!pris) break;
+      Object.entries(pris).forEach(([g, q]) => gemAdd(g, 1, -q));
+      gemAdd(joaEch, 1, 1);
+      nb++;
+    }
+    if (!nb) return showToast(`Il faut ${JOA_ECHANGE} gemmes brutes d'autres couleurs.`);
+    joaXp(2 * nb);
+    joaFx("taille", { g: joaEch, n: 1, txt: `+${nb} ${GEMMES[joaEch].nom} !` });
+    showToast(`🔄 ${nb}× ${gemName(joaEch, 1)} obtenue${nb > 1 ? "s" : ""} !`);
+  } else if (a === "duo") {
+    const A = joaDuoA,
+      B = joaDuoB;
+    if (lvl < DUO.niv) return showToast(`🔒 Joaillerie niv. ${DUO.niv} requis.`);
+    if (A === B) return showToast("Choisis deux couleurs différentes.");
+    if (joaDuoCount() >= DUO.max) return showToast(`Déjà ${DUO.max} gemmes Duo sur ce personnage.`);
+    if (gemCount(A, 5) < 3 || gemCount(B, 5) < 2) return showToast("Il faut 3 + 2 gemmes parfaites.");
+    if (state.or < DUO.or || (state.ressources.eclat_forge || 0) < DUO.eclats)
+      return showToast(`Il te faut ${DUO.or.toLocaleString("fr-FR")} <i class=pxi-or></i> et ${DUO.eclats.toLocaleString("fr-FR")} 🔸 Éclats.`);
+    state.or -= DUO.or;
+    state.ressources.eclat_forge -= DUO.eclats;
+    gemAdd(A, 5, -3);
+    gemAdd(B, 5, -2);
+    gemAdd(A, 6, 1, B);
+    joaXp(DUO.xp);
+    joaFx("fusion", { g: A, n: 6, s: B, txt: "GEMME DUO !" });
+    showToast(`✦ ${gemName(A, 6, B)} créée !`);
   } else if (a === "fusion" || a === "fusionTout") {
     const [g, ns] = joaFus.split(":"),
       n = +ns,
@@ -108500,19 +109168,19 @@ function joaAct(a, i) {
       showToast(`💍 Nouvelle châsse sur ${it.nom} !`);
     } else if (a === "sertir") {
       if (!joaPick) return;
-      const [g, ns] = joaPick.split(":");
-      if (gemCount(g, +ns) < 1 || ch[i]) return;
-      gemAdd(g, +ns, -1);
-      ch[i] = { g, n: +ns };
+      const [g, ns, g2] = joaPick.split(":");
+      if (gemCount(g, +ns, g2) < 1 || ch[i]) return;
+      gemAdd(g, +ns, -1, g2);
+      ch[i] = +ns === 6 ? { g, n: 6, s: g2 } : { g, n: +ns };
       joaXp(JOA_XP.sertir);
-      showToast(`💍 ${gemName(g, +ns)} sertie sur ${it.nom} !`);
-      if (!gemCount(g, +ns)) joaPick = null;
+      showToast(`💍 ${gemName(g, +ns, g2)} sertie sur ${it.nom} !`);
+      if (!gemCount(g, +ns, g2)) joaPick = null;
     } else if (a === "dessertir") {
       const c = ch[i];
       if (!c || !joaPayEclats(Math.round(DESSERTIR_COUT * (1 - (M.dessertir || 0))))) return;
-      gemAdd(c.g, c.n, 1);
+      gemAdd(c.g, c.n, 1, c.s);
       ch[i] = null;
-      showToast(`${gemName(c.g, c.n)} rangée dans la sacoche.`);
+      showToast(`${gemName(c.g, c.n, c.s)} rangée dans la sacoche.`);
     }
   }
   RetroAudio.confirm();
@@ -108551,16 +109219,64 @@ function joaMigrate() {
 // ligne des gemmes serties, pour les infobulles et les fiches d'objet
 function joaGemsLine(it) {
   const ch = it && Array.isArray(it.chasses) ? it.chasses.filter(c => c && GEMMES[c.g]) : [];
-  return ch.map(c => `💎 ${gemName(c.g, c.n)} : ${gemDesc(c.g, c.n)}`).join("<br>");
+  return ch.map(c => `💎 ${gemName(c.g, c.n, c.s)} : ${gemDesc(c.g, c.n, c.s)}`).join("<br>");
 }
 
 </script>
   <script>
-/* ÉVÉNEMENT DE NOËL : actif du 15 décembre au 5 janvier (dates locales du joueur).
-   Neige et guirlandes sur l'expédition, le Bonhomme de Givre (boss d'événement) et la boutique des Flocons. */
-const NOEL = { debut: [12, 15], fin: [1, 5], monnaie: "flocon_noel" };
+/* ÉVÉNEMENT DE NOËL : actif du 13 décembre au 3 janvier.
+   Neige et guirlandes sur l'expédition, le Bonhomme de Givre (boss d'événement) et la boutique des Flocons.
+   La date vient du serveur (en-tête Date) et non de l'horloge de l'appareil, qu'on pouvait avancer. */
+const NOEL = { debut: [12, 13], fin: [1, 3], monnaie: "flocon_noel" };
+
+/* ---------- heure de confiance ---------- */
+// heure du serveur au moment de la synchro + temps écoulé mesuré par performance.now() (qui ne bouge pas
+// quand on change l'horloge de l'appareil). Sans synchro réussie (hors ligne), l'événement reste fermé.
+const NOEL_HEURE = { srv: 0, perf: 0, ok: false, essai: -1e9 };
+function noelSyncHeure() {
+  if (location.protocol === "file:" || performance.now() - NOEL_HEURE.essai < 20000) return;
+  NOEL_HEURE.essai = performance.now();
+  const p0 = performance.now();
+  fetch(location.pathname + "?heure=" + Math.round(p0), { method: "HEAD", cache: "no-store" })
+    .then(r => {
+      const d = Date.parse(r.headers.get("date") || "");
+      if (!d) return;
+      const p1 = performance.now(),
+        premier = !NOEL_HEURE.ok;
+      NOEL_HEURE.srv = d + (p1 - p0) / 2;
+      NOEL_HEURE.perf = p1;
+      NOEL_HEURE.ok = true;
+      _noelAct.t = 0;
+      if (premier && typeof state !== "undefined" && state.activeView === "noel") renderNoelView();
+    })
+    .catch(() => {});
+}
+// heure actuelle selon le serveur (en ms), ou null si on ne la connaît pas encore
+function noelNowMs() {
+  return NOEL_HEURE.ok ? NOEL_HEURE.srv + (performance.now() - NOEL_HEURE.perf) : null;
+}
+function noelNow() {
+  const t = noelNowMs();
+  return t == null ? null : new Date(t);
+}
+// pour les durées et les jours : l'heure du serveur si on l'a, sinon celle de l'appareil
+function noelMs() {
+  const t = noelNowMs();
+  return t == null ? Date.now() : t;
+}
+setTimeout(noelSyncHeure, 0);
+setInterval(noelSyncHeure, 10 * 60000);
+// applique le nettoyage 1.89.1 dès qu'une sauvegarde est chargée
+setInterval(() => {
+  try {
+    if (typeof state !== "undefined" && state && state.hero && !state.noelReset1891) noelState();
+  } catch (e) {}
+}, 2000);
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && noelSyncHeure());
+
 function noelActive(d) {
-  d = d || new Date();
+  d = d || noelNow();
+  if (!d) return false;
   const m = d.getMonth() + 1,
     j = d.getDate();
   return (m === NOEL.debut[0] && j >= NOEL.debut[1]) || (m === NOEL.fin[0] && j <= NOEL.fin[1]);
@@ -109215,7 +109931,7 @@ function noelPaintIcons(root) {
   });
 }
 function noelJoursRestants(d) {
-  d = d || new Date();
+  d = d || new Date(noelMs());
   const fin = new Date(d.getMonth() === 11 ? d.getFullYear() + 1 : d.getFullYear(), NOEL.fin[0] - 1, NOEL.fin[1], 23, 59, 59);
   return Math.max(0, Math.ceil((fin - d) / 86400000));
 }
@@ -109268,23 +109984,26 @@ const NOEL_SKINS = [
 ].map(k => Object.assign(k, { ach: "noel", noel: 1 }));
 const NOEL_ARMES = { chevalier: ["noel_epee"], rodeur: ["noel_arc"], occultiste: ["noel_sucette", "noel_grimoire"], alchimiste: ["noel_fiole"], runelame: ["noel_lames"] };
 const NOEL_BOUTIQUE = [
-  { id: "noel_bonnet", ic: "bonnet", type: "Skin · Casque", prix: 50 },
-  { id: "noel_cape", ic: "cape", type: "Skin · Cape", prix: 90 },
-  { id: "noel_manteau", ic: "manteau", type: "Skin · Armure", prix: 140 },
-  { id: "noel_epee", hero: "arme", type: "Skin · Arme", prix: 120 },
-  { id: "noel_arc", hero: "arme", type: "Skin · Arme", prix: 120 },
-  { id: "noel_sucette", hero: "arme", type: "Skin · Arme", prix: 120 },
-  { id: "noel_grimoire", hero: "bouclier", type: "Skin · Main gauche", prix: 60 },
-  { id: "noel_fiole", hero: "arme", type: "Skin · Arme", prix: 120 },
-  { id: "noel_lames", hero: "arme", type: "Skin · Lames", prix: 120 },
-  { id: "renne", ic: "renne", nom: "Renne des Neiges", type: "Monture", prix: 300, desc: "Son nez rouge éclaire les chemins de nuit. −18 % de durée d'expédition." },
-  { id: "sapin", ic: "sapin", nom: "Sapin de Noël", type: "Décor du camp", prix: 110, desc: "Ses guirlandes réchauffent le camp : +10 % de régénération des PV." },
-  { id: "titre", ic: "titre", nom: "Titre « Lutin / Lutine de Noël »", type: "Titre", prix: 40, desc: "S'accorde au genre de ton héros." },
-  { id: "chocolat", ic: "chocolat", nom: "Chocolat chaud", type: "Bonus · 30 min", prix: 10, rep: 1, desc: "+25 % d'XP pendant 30 minutes (se cumule jusqu'à 3 h)." },
-  { id: "cadeau", ic: "cadeau", nom: "Cadeau surprise", type: "Consommable", prix: 20, rep: 1, desc: "Or, Éclats de Forge, Géodes… ou un skin de Noël qui te manque." },
+  { id: "noel_bonnet", ic: "bonnet", type: "Skin · Casque", prix: 150 },
+  { id: "noel_cape", ic: "cape", type: "Skin · Cape", prix: 270 },
+  { id: "noel_manteau", ic: "manteau", type: "Skin · Armure", prix: 420 },
+  { id: "noel_epee", hero: "arme", type: "Skin · Arme", prix: 360 },
+  { id: "noel_arc", hero: "arme", type: "Skin · Arme", prix: 360 },
+  { id: "noel_sucette", hero: "arme", type: "Skin · Arme", prix: 360 },
+  { id: "noel_grimoire", hero: "bouclier", type: "Skin · Main gauche", prix: 180 },
+  { id: "noel_fiole", hero: "arme", type: "Skin · Arme", prix: 360 },
+  { id: "noel_lames", hero: "arme", type: "Skin · Lames", prix: 360 },
+  { id: "renne", ic: "renne", nom: "Renne des Neiges", type: "Monture", prix: 900, desc: "Son nez rouge éclaire les chemins de nuit. −18 % de durée d'expédition." },
+  { id: "sapin", ic: "sapin", nom: "Sapin de Noël", type: "Décor du camp", prix: 330, desc: "Ses guirlandes réchauffent le camp : +10 % de régénération des PV." },
+  { id: "titre", ic: "titre", nom: "Titre « Lutin / Lutine de Noël »", type: "Titre", prix: 120, desc: "S'accorde au genre de ton héros." },
+  { id: "chocolat", ic: "chocolat", nom: "Chocolat chaud", type: "Bonus · 30 min", prix: 20, rep: 1, desc: "+25 % d'XP pendant 30 minutes (se cumule jusqu'à 3 h)." },
+  { id: "cadeau", ic: "cadeau", nom: "Cadeau surprise", type: "Consommable", prix: 60, rep: 1, desc: "Or, Éclats de Forge, Géodes… ou un skin de Noël qui te manque." },
 ];
 // Flocons : Bonhomme de Givre (boss optionnel), 8 % sur chaque monstre, 5 au premier combat du jour
 const NOEL_TAUX = { givre: 0.04, drop: 0.08, jour: 5 }; // givre : par événement d'expédition
+// plafond de Flocons gagnés par jour (monstres + Bonhomme de Givre ; le bonus du premier combat en plus),
+// pour que la boutique demande une dizaine de jours de jeu au lieu d'une demi-journée
+const NOEL_JOUR_MAX = 200;
 const NOEL_GIVRE_FLOCONS = { facile: [12, 14], difficile: [14, 16], cauchemar: [16, 18], neant: [18, 20] };
 const NOEL_CHOCO = { bonus: 0.25, duree: 30 * 60000, max: 3 * 3600000 };
 
@@ -109296,15 +110015,61 @@ function noelActiveNow() {
   return _noelAct.v;
 }
 function noelState() {
+  if (!state.noelReset1891) noelResetTriche();
   if (!state.noel || typeof state.noel !== "object") state.noel = {};
   if (!state.noel.achats) state.noel.achats = {};
   return state.noel;
 }
+// 1.89.1 : des joueurs avaient avancé la date de leur appareil pour ouvrir l'événement avant l'heure.
+// Une seule fois par sauvegarde, on retire tout ce qui vient de l'événement (Flocons, skins, Renne, Sapin, titre, chocolat).
+function noelResetTriche() {
+  state.noelReset1891 = 1;
+  try {
+    NOEL_SKINS.forEach(k => {
+      delete state.skinsPossedes[k.id];
+      const sk = state.hero && state.hero.skins;
+      if (sk) for (const sl in sk) if (sk[sl] === k.id) sk[sl] = null;
+    });
+    const ms = getMountState();
+    delete ms.possedees.renne;
+    if (ms.actif === "renne") ms.actif = null;
+    if (ms.skin === "renne") ms.skin = null;
+    const cs = getCampState();
+    if (cs.owned) delete cs.owned.noel_sapin;
+    if (cs.pos) delete cs.pos.noel_sapin;
+    const ts = titresState();
+    delete ts.unlocked.lutin_noel;
+    if (ts.actif === "lutin_noel") ts.actif = null;
+  } catch (e) {
+    console.error(e);
+  }
+  if (state.ressources) state.ressources[NOEL.monnaie] = 0;
+  state.noel = { achats: {} };
+}
 function noelAdd(n) {
   state.ressources[NOEL.monnaie] = (state.ressources[NOEL.monnaie] || 0) + n;
 }
+function noelJourKey() {
+  const d = new Date(noelMs());
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+// Flocons encore gagnables aujourd'hui
+function noelResteJour() {
+  const ns = noelState(),
+    j = noelJourKey();
+  if (!ns.gain || ns.gain.j !== j) ns.gain = { j, n: 0 };
+  return Math.max(0, NOEL_JOUR_MAX - ns.gain.n);
+}
+function noelAddPlafond(n) {
+  const k = Math.min(n, noelResteJour());
+  if (k > 0) {
+    noelState().gain.n += k;
+    noelAdd(k);
+  }
+  return k;
+}
 function noelXpBonus() {
-  return state.noel && state.noel.choco > Date.now() ? NOEL_CHOCO.bonus : 0;
+  return state.noel && state.noel.choco > noelMs() ? NOEL_CHOCO.bonus : 0;
 }
 function noelDiffKey() {
   const biome = UNIVERS_CONFIG.biomes.find(b => b.id === state.expedition.biomeId);
@@ -109321,7 +110086,7 @@ function noelSetup() {
     icone: "❄️",
     cat: "Événement",
     valeurOr: 0,
-    desc: "Monnaie du 🎄 Village de Noël (15 décembre → 5 janvier). À dépenser à la boutique des Flocons : ils fondent à la fin de l'événement.",
+    desc: "Monnaie du 🎄 Village de Noël (13 décembre → 3 janvier). À dépenser à la boutique des Flocons : ils fondent à la fin de l'événement.",
     sprite: "",
   };
   const g = UNIVERS_CONFIG.monstres.golem_geodes;
@@ -109360,7 +110125,7 @@ function noelSetup() {
       icon: "🎄",
       nom: "Lutin de Noël",
       nomF: "Lutine de Noël",
-      desc: "Acheté à la boutique du Village de Noël (événement du 15 décembre au 5 janvier).",
+      desc: "Acheté à la boutique du Village de Noël (événement du 13 décembre au 3 janvier).",
       cur: () => (state.noel && state.noel.achats && state.noel.achats.titre ? 1 : 0),
       target: 1,
       evt: noelActiveNow,
@@ -109442,6 +110207,7 @@ function noelSapinSprite(ctx, x, y, t) {
 // expédition : le Bonhomme de Givre surgit (appelé par triggerExpeditionEvent, avant le Golem)
 function noelTrySpawn(biome, bossMode) {
   if (!noelActiveNow() || state.expedition.sub || bossMode === "ignore" || state.expedition.infini) return false;
+  if (noelResteJour() <= 0) return false;
   if (Math.random() >= NOEL_TAUX.givre) return false;
   state.expedition.pendingEvent = {
     kind: "givre",
@@ -109477,9 +110243,8 @@ function noelGivreWin(c) {
   startDeathFx(c.enemy);
   state.bestiaire[c.enemy.id] = (state.bestiaire[c.enemy.id] || 0) + 1;
   const [a, z] = NOEL_GIVRE_FLOCONS[noelDiffKey()],
-    n = a + Math.floor(Math.random() * (z - a + 1)),
+    n = noelAddPlafond(a + Math.floor(Math.random() * (z - a + 1))),
     xp = c.enemy.xp ? grantHeroXp(c.enemy.xp) : 0;
-  noelAdd(n);
   addExpLog(`⛄ Le Bonhomme de Givre fond dans un nuage de neige… +${n} ❄️ Flocons enchantés${xp ? ` • +${xp} XP` : ""} !`, "text-sky-300 font-bold");
   showToast(`❄️ +${n} Flocons ! À dépenser au 🎄 Village de Noël.`);
   RetroAudio.levelUp();
@@ -109492,15 +110257,14 @@ function noelGivreWin(c) {
 function noelOnKill() {
   if (!noelActiveNow()) return;
   const ns = noelState(),
-    d = new Date(),
+    d = new Date(noelMs()),
     jour = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
   if (ns.jour !== jour) {
     ns.jour = jour;
     noelAdd(NOEL_TAUX.jour);
     addExpLog(`🎁 Premier combat du jour : +${NOEL_TAUX.jour} ❄️ Flocons enchantés !`, "text-sky-300 font-bold");
   }
-  if (Math.random() < NOEL_TAUX.drop) {
-    noelAdd(1);
+  if (Math.random() < NOEL_TAUX.drop && noelAddPlafond(1)) {
     addExpLog("❄️ +1 Flocon enchanté", "text-sky-300");
     try {
       addCanvasFloat("enemy", "+1 ❄", "#7dd3fc");
@@ -109609,7 +110373,7 @@ function noelAcheter(id) {
   if (!a || !noelActiveNow() || noelPossede(a)) return;
   const fl = state.ressources[NOEL.monnaie] || 0;
   if (fl < a.prix) return showToast("❄️ Pas assez de Flocons enchantés.");
-  if (a.id === "chocolat" && (state.noel.choco || 0) - Date.now() > NOEL_CHOCO.max - NOEL_CHOCO.duree)
+  if (a.id === "chocolat" && (state.noel.choco || 0) - noelMs() > NOEL_CHOCO.max - NOEL_CHOCO.duree)
     return showToast("☕ Tu as déjà 3 h de chocolat chaud d'avance !");
   state.ressources[NOEL.monnaie] = fl - a.prix;
   const ns = noelState(),
@@ -109639,8 +110403,8 @@ function noelAcheter(id) {
     } catch (e) {}
     msg = `🎄 Titre « ${titreNom(TITRES.find(t => t.id === "lutin_noel"))} » débloqué ! (🧙 Héros)`;
   } else if (a.id === "chocolat") {
-    ns.choco = Math.max(Date.now(), ns.choco || 0) + NOEL_CHOCO.duree;
-    msg = `☕ Chocolat chaud : +25 % d'XP pendant encore ${noelDuree(ns.choco - Date.now())}.`;
+    ns.choco = Math.max(noelMs(), ns.choco || 0) + NOEL_CHOCO.duree;
+    msg = `☕ Chocolat chaud : +25 % d'XP pendant encore ${noelDuree(ns.choco - noelMs())}.`;
   } else if (a.id === "cadeau") msg = noelCadeau();
   RetroAudio.confirm();
   showToast(msg);
@@ -109655,7 +110419,7 @@ function noelCadeau() {
   const manque = NOEL_SKINS.filter(k => skinForClass(k, state.hero.classe) && !state.skinsPossedes[k.id]),
     r = Math.random(),
     nv = state.hero.niveau || 1;
-  if (manque.length && r < 0.12) {
+  if (manque.length && r < 0.05) {
     const k = manque[Math.floor(Math.random() * manque.length)];
     state.skinsPossedes[k.id] = true;
     noelState().achats[k.id] = 1;
@@ -109676,7 +110440,7 @@ function noelCadeau() {
   return `🎁 Le cadeau contenait ${n} 🪨 Géode${n > 1 ? "s" : ""} !`;
 }
 function noelJoursRestants(d) {
-  d = d || new Date();
+  d = d || new Date(noelMs());
   const fin = new Date(d.getMonth() === 11 ? d.getFullYear() + 1 : d.getFullYear(), NOEL.fin[0] - 1, NOEL.fin[1], 23, 59, 59);
   return Math.max(0, Math.ceil((fin - d) / 86400000));
 }
@@ -109686,7 +110450,7 @@ function renderNoelView() {
   noelCss();
   const fl = state.ressources[NOEL.monnaie] || 0,
     ns = noelState(),
-    choco = ns.choco > Date.now() ? ns.choco - Date.now() : 0,
+    choco = ns.choco > noelMs() ? ns.choco - noelMs() : 0,
     jr = noelJoursRestants();
   const cards = noelArticles()
     .map(a => {
@@ -109707,7 +110471,7 @@ function renderNoelView() {
   root.innerHTML = `<div class="melvor-panel p-5 space-y-5">
     <div class="flex flex-wrap items-stretch justify-between gap-4 border-b border-slate-800 pb-4">
       <div class="flex items-center gap-3.5"><div class="w-11 h-11 rounded-xl bg-red-500/15 border border-red-400/40 flex items-center justify-center">${noelIcon("sapin", 34)}</div>
-        <div><h2 class="text-base font-bold text-white">Village de Noël</h2><p class="text-xs text-slate-400">Événement jusqu'au 5 janvier · encore <b class="text-amber-300">${jr} jour${jr > 1 ? "s" : ""}</b></p></div></div>
+        <div><h2 class="text-base font-bold text-white">Village de Noël</h2><p class="text-xs text-slate-400">Événement jusqu'au 3 janvier · encore <b class="text-amber-300">${jr} jour${jr > 1 ? "s" : ""}</b></p></div></div>
       <div class="noel-bal">${noelIcon("flocon", 34)}<div><div class="text-[10px] uppercase tracking-wider text-sky-300 font-bold">Flocons enchantés</div><b class="text-white">${fl.toLocaleString("fr-FR")}</b></div></div>
     </div>
     <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
@@ -109716,7 +110480,8 @@ function renderNoelView() {
         <div class="noel-src"><span style="font-size:22px">⛄</span><div><b class="text-white">Bonhomme de Givre</b> : boss optionnel qui surgit pendant l'expédition. Bats-le : <b class="text-sky-300">12 à 20 Flocons</b> selon la difficulté.</div></div>
         <div class="noel-src"><span style="font-size:22px">⚔️</span><div><b class="text-white">Tous les monstres</b> : 8 % de chance de lâcher 1 Flocon.</div></div>
         <div class="noel-src"><span style="font-size:22px">🎁</span><div><b class="text-white">Premier combat du jour</b> : 5 Flocons offerts.</div></div>
-        <div class="text-[10px] text-slate-400">Tes achats sont à toi pour toujours. Le 6 janvier, les Flocons fondent et la boutique ferme : dépense-les avant !</div></div>
+        <div class="noel-src"><span style="font-size:22px">⏳</span><div><b class="text-white">Aujourd'hui</b> : <b class="text-sky-300">${(NOEL_JOUR_MAX - noelResteJour()).toLocaleString("fr-FR")} / ${NOEL_JOUR_MAX}</b> Flocons gagnés sur les monstres et le Bonhomme (le bonus du premier combat ne compte pas). Le compteur repart à minuit.</div></div>
+        <div class="text-[10px] text-slate-400">Tes achats sont à toi pour toujours. Le 4 janvier, les Flocons fondent et la boutique ferme : dépense-les avant !</div></div>
     </div>
     <div><div class="text-[11px] font-bold uppercase tracking-wider text-amber-300 pb-2">🛍️ Boutique des Flocons</div><div class="noel-grid">${cards}</div></div>
   </div>`;
@@ -109778,7 +110543,7 @@ function noelBannerStart() {
   })();
 }
 
-// diapositives des notes de version (art "noel") : décor forcé même avant le 15 décembre
+// diapositives des notes de version (art "noel") : décor forcé même avant le 13 décembre
 function noelSlideArt(ctx, s, t, K) {
   window.__noelSlide = 1;
   try {
@@ -109805,11 +110570,11 @@ function noelSlideArt(ctx, s, t, K) {
 
 /* ---------- fenêtre « Un événement est en cours » (une fois par jour) ---------- */
 function noelFinDate(d) {
-  d = d || new Date();
+  d = d || new Date(noelMs());
   return new Date(d.getMonth() === 11 ? d.getFullYear() + 1 : d.getFullYear(), NOEL.fin[0] - 1, NOEL.fin[1], 23, 59, 59);
 }
 function noelRestant() {
-  const ms = Math.max(0, noelFinDate() - new Date()),
+  const ms = Math.max(0, noelFinDate() - noelMs()),
     j = Math.floor(ms / 86400000),
     h = Math.floor((ms % 86400000) / 3600000),
     m = Math.floor((ms % 3600000) / 60000);
@@ -109825,7 +110590,7 @@ function noelPopupLibre() {
 }
 function noelPopup(force) {
   const ns = noelState(),
-    d = new Date(),
+    d = new Date(noelMs()),
     jour = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
   if (!force && (ns.popJour === jour || !noelPopupLibre())) return;
   ns.popJour = jour;
