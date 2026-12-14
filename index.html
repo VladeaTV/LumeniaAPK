@@ -24735,8 +24735,8 @@ function drawRiderProfileBase(cv, hero, t, pose) {
     if (fem && !["borgne", "masque", "rieur"].includes(f)) P(ex + 2, ey, 1, 1, ln); // cils
     if (fem && f !== "rieur") P(17, 10, 1, 1, "#fda4af"); // joue
   }
-  if ((nain && !fem) || hero.barbe === "barbe") {
-    P(15, 12, 7, 4, Whc);
+  if ((nain && !fem) || hero.barbe === "barbe" || hero.barbe === "tresse") {
+    P(15, 12, 7, 4, hc);
     P(17, 16, 4, 1, hc);
     P(19, 12, 1, 1, hxDk(hc, 0.3));
     if ((nain && !fem) || hero.barbe === "tresse") {
