@@ -25710,7 +25710,7 @@ const SKIN_RARITY_COLOR = { commun: "#94a3b8", rare: "#38bdf8", maitre: "#c084fc
 const SKIN_SLOTS = {
   armure: "Armure",
   arme: "Arme",
-  bouclier: "Main gauche",
+  bouclier: "Main droite",
   casque: "Casque",
   cape: "Cape & Ailes",
   aura: "Aura",
@@ -28852,7 +28852,7 @@ function openSetPreview(setId) {
         </div>
         <div class="melvor-card p-3 space-y-2"><div class="text-xs font-semibold text-slate-300">En selle (4 pièces)${getActiveMount() ? "" : " — aperçu sur Destrier Blanc"}</div>
           <div class="rounded-lg overflow-hidden border border-slate-800"><canvas id="sp-ride" width="480" height="200" class="pixelated w-full block"></canvas></div></div>
-        <p class="text-[11px] text-slate-500">L'apparence de la panoplie dépend de votre classe et remplace vos skins tant que le set est porté (2 pièces : tenue, casque, arme et main gauche ; 4 pièces : cape et aura en plus).</p>
+        <p class="text-[11px] text-slate-500">L'apparence de la panoplie dépend de votre classe et remplace vos skins tant que le set est porté (2 pièces : tenue, casque, arme et main droite ; 4 pièces : cape et aura en plus).</p>
       </div>`;
   setPreviewOpen = true;
   el.onclick = e => {
@@ -29344,7 +29344,8 @@ function getHeroLook(hero) {
   };
   if (hero.classe === "runelame") {
     look.weapon = null;
-    look.shield = null;
+    // 1.89.1 : la main gauche est ouverte au Runelame, seulement s'il a choisi lui-même un skin (pas de bouclier par défaut)
+    if (!hero.rlMainG) look.shield = null;
   }
   if (hero.setLookOff) return look;
   const ss =
@@ -37582,7 +37583,7 @@ const GIFT_REWARDS = {
       }
       state.skinsPossedes = state.skinsPossedes || {};
       state.skinsPossedes.noel_boule = true;
-      out.push("la ❄️ Boule à Neige de LUMENIA (main gauche)", "20 🪨 Géodes", "10 000 🔸 Éclats de Forge");
+      out.push("la ❄️ Boule à Neige de LUMENIA (main droite)", "20 🪨 Géodes", "10 000 🔸 Éclats de Forge");
       return out;
     },
   },
@@ -37736,9 +37737,9 @@ function renderWardrobeView() {
             <div class="space-y-1.5"><div class="text-xs text-slate-400">Marque du visage</div><div class="flex flex-wrap gap-2">${MARK_OPTS.map(([v, l]) => chip((h.marque || "aucune") === v, `data-opt="marque:${v}"`, l)).join("")}</div></div>
             <p class="text-[11px] text-slate-500">L'apparence est purement cosmétique et modifiable à tout moment. La lignée et la classe restent liées à vos statistiques.</p>
           </div>`;
-  } else if (h.classe === "runelame" && (wardrobeTab === "arme" || wardrobeTab === "bouclier")) {
+  } else if (h.classe === "runelame" && wardrobeTab === "arme") {
     content = `<div class="melvor-card p-6 text-center space-y-3"><div class="text-3xl">🔮</div>
-          <div class="text-sm font-bold text-violet-200">Le Runelame ne manie ni arme ni objet en main</div>
+          <div class="text-sm font-bold text-violet-200">Le Runelame ne manie pas d'arme</div>
           <div class="text-xs text-slate-400 max-w-md mx-auto">L'apparence de ses lames dépend de leur élément : faux et épées ruisselantes de sang, lames de cristal givré, flamberges ardentes, éclairs, kriss venimeux ou obsidienne du Néant. Tout se règle à l'Autel Runique.</div>
           <button type="button" data-nav-go="autel" class="ui-btn px-4 py-2 rounded-lg bg-violet-700 hover:bg-violet-600 text-white text-xs font-bold">🔮 Ouvrir l'Autel Runique</button></div>`;
   } else {
@@ -37868,6 +37869,7 @@ function renderWardrobeView() {
       const [slot, id] = b.dataset.skinPick.split(":");
       RetroAudio.confirm();
       h.skins[slot] = id || null;
+      if (slot === "bouclier" && h.classe === "runelame") h.rlMainG = !!id;
       redraw();
     })
   );
@@ -89032,7 +89034,9 @@ const PATCH_NOTES = [
       "🔮 Nouvelle carte « Puissance magique » dans les stats de l'Occultiste et de l'Alchimiste, avec son détail au survol : c'est elle qui fait les dégâts des sorts.",
       "💥 Le plafond des dégâts critiques (×5) s'applique maintenant après les compétences, les panoplies et les gemmes, qui permettaient de le dépasser. Rien n'est perdu : tout ce qui dépasse ×5 devient de la chance de critique (+0,1 % par +0,01, jusqu'à 85 %). La Chance fait donc toujours monter tes dégâts et ton BP.",
       "⚖️ XP des boss du Néant corrigée : les boss Corrompus (Gardien, Liche, Colosse et Ignis du Néant), le Sphinx, l'Oiseau de Glace, le Léviathan Kraken et les Sœurs Déesses rapportaient ~30 fois l'XP d'un monstre pour seulement 3 fois ses PV. Ils passent à ×8, comme le Néant Éveillé (Kraken : 1,16 M → 314 000 XP). En échange, les élites du Désert, du Pic, de l'Archipel et des Tours Dorées rapportent maintenant ×2 d'XP, comme ailleurs.",
-      "🎁 Nouveau code cadeau sur le Discord, jusqu'au 3 janvier : la Boule à Neige de LUMENIA, un skin de main gauche exclusif (un sapin sous verre où la neige tombe sans fin), avec 20 Géodes et 10 000 Éclats de Forge.",
+      "🎁 Nouveau code cadeau sur le Discord, jusqu'au 3 janvier : la Boule à Neige de LUMENIA, un skin de main droite exclusif, pour toutes les classes (un sapin sous verre où la neige tombe sans fin), avec 20 Géodes et 10 000 Éclats de Forge.",
+      "✋ Les noms des mains étaient inversés : le héros tient son arme dans la main gauche, et l'emplacement des boucliers, grimoires et lanternes s'appelle désormais « Main droite ».",
+      "🔮 Runelame : les skins de main droite (boucliers, grimoires, lanternes…) sont débloqués dans la Garde-robe. Rien ne change tant que tu n'en choisis pas un.",
       "📜 Thème parchemin : les textes illisibles de la création du héros sont corrigés (bonus des lignées, prise en main des classes, armes, noms des attributs).",
       "🌑 Les Tours Corrompues : une fois les Sœurs Déesses vaincues, les Tours Dorées ne sont plus verrouillées. Le Néant les a envahies et l'Écho des Sœurs garde désormais leur sommet. La première rencontre ouvre un dialogue inédit sur le passé d'Helia et d'Armine (combat en pause).",
       "🪙 Nouveau trophée de gardien : l'Ombrin, laissé par l'Écho des Sœurs. Cette pièce de fer noir renferme une Lumin victime du pouvoir de la Bourse d'Ébène. Il compte comme trophée dans la Forge Mythique.",
@@ -110717,7 +110721,7 @@ const NOEL_BOUTIQUE = [
   { id: "noel_epee", hero: "arme", type: "Skin · Arme", prix: 360 },
   { id: "noel_arc", hero: "arme", type: "Skin · Arme", prix: 360 },
   { id: "noel_sucette", hero: "arme", type: "Skin · Arme", prix: 360 },
-  { id: "noel_grimoire", hero: "bouclier", type: "Skin · Main gauche", prix: 180 },
+  { id: "noel_grimoire", hero: "bouclier", type: "Skin · Main droite", prix: 180 },
   { id: "noel_fiole", hero: "arme", type: "Skin · Arme", prix: 360 },
   { id: "noel_lames", hero: "arme", type: "Skin · Lames", prix: 360 },
   { id: "renne", ic: "renne", nom: "Renne des Neiges", type: "Monture", prix: 900, desc: "Son nez rouge éclaire les chemins de nuit. −18 % de durée d'expédition." },
@@ -117474,7 +117478,7 @@ const CoopKit = (() => {
       prix: 70,
       shop: "forge",
       look: { kind: "round", main: "#78350f", trim: "#a8a29e" },
-      d: "Main gauche · avec une arme à une main",
+      d: "Main droite · avec une arme à une main",
     },
     ch_ecu: {
       nom: "Écu de fer",
@@ -117485,7 +117489,7 @@ const CoopKit = (() => {
       prix: 150,
       shop: "forge",
       look: { kind: "kite", main: "#64748b", trim: "#d4a23c" },
-      d: "Main gauche · avec une arme à une main",
+      d: "Main droite · avec une arme à une main",
     },
     ro_arc: {
       nom: "Arc court",
@@ -120992,7 +120996,7 @@ const CiteMusic = (() => {
     ["cape", "🦇", "Cape"],
     ["aura", "✨", "Aura"],
     ["arme", "⚔️", "Arme"],
-    ["bouclier", "🔰", "Main gauche"],
+    ["bouclier", "🔰", "Main droite"],
     ["couleurs", "🎨", "Couleurs"],
   ];
   const WD_PRIX = { commun: 150, rare: 400, maitre: 900 };
@@ -122319,7 +122323,7 @@ const CiteMusic = (() => {
     const R = K().RAR[it.rar],
       o = opts || {};
     return `<div class="qc" style="border-color:${R.col};box-shadow:0 0 0 1px ${R.col}55 inset${it.rar === 3 ? ",0 0 18px " + R.col + "66" : ""}"><img class="qi" src="${K().icon(code)}" alt=""><div class="qt" style="color:${RCOL[it.rar]}">${esc(it.nom)}</div>
-    <div class="qd">${it.rec ? "<b style='color:#be123c'>Relique</b>" : R.nom} · ${K().CLS_NOM[it.cls[0]] && it.cls !== "*" ? it.cls.map(c => K().CLS_NOM[c]).join(", ") : "toutes les classes"} · ${it.slot === "main" ? "arme" : it.slot === "off" ? "main gauche" : "armure"}</div>
+    <div class="qd">${it.rec ? "<b style='color:#be123c'>Relique</b>" : R.nom} · ${K().CLS_NOM[it.cls[0]] && it.cls !== "*" ? it.cls.map(c => K().CLS_NOM[c]).join(", ") : "toutes les classes"} · ${it.slot === "main" ? "arme" : it.slot === "off" ? "main droite" : "armure"}</div>
     <div class="qd"><b>${statTxt(it)}</b></div>${(it.afx && Object.keys(it.afx).length) || it.uniq ? `<div class="qd" style="color:#7a5232">${K().lootTxt(it)}</div>` : ""}${o.btn || ""}</div>`;
   }
   function showLoot(res, extra) {
