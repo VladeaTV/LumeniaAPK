@@ -50877,7 +50877,7 @@ function renderBiomeSceneCanvasInner(timeSec, dt) {
     // Malakor est peint directement dans la scène, à pleine résolution
   } else if (
     state.expedition.combat &&
-    (state.expedition.combat.enemy.ai === "soeurs" || state.expedition.combat.enemy.vdBig) &&
+    (state.expedition.combat.enemy.ai === "soeurs" || state.expedition.combat.enemy.vdBig || state.expedition.combat.enemy.vdEcho) &&
     typeof vdDrawScene === "function" &&
     vdDrawScene(ctx, state.expedition.combat.enemy, timeSec, timeSec - enemyHitT, timeSec - heroHitT)
   ) {
@@ -65434,8 +65434,8 @@ function runBossAI(cur, en, stats) {
       out.mult = 1.6;
       addExpLog(`🌊 ${en.nom} déchaîne une VAGUE DU VIDE !`, "text-orange-300 font-bold");
     }
-  } else if (en.ai === "soeurs") {
-    // Helia & Armine, les Sœurs Déesses
+  } else if (en.ai === "soeurs" || en.ai === "echo") {
+    // Helia & Armine, les Sœurs Déesses (et leur Écho, dans les Tours Corrompues)
     if (n % 4 === 3) {
       out.mult = 1.8;
       addExpLog(`🌊 Helia déchaîne un RAZ-DE-MARÉE !`, "text-sky-300 font-bold");
@@ -67726,6 +67726,13 @@ function startBossFight(biome) {
     `👑 BOSS FINAL ! ${template.nom} (Niv.${template.niveau}) garde la sortie de ${biome.nom} !`,
     "text-fuchsia-300 font-bold"
   );
+  if (template.ai === "echo") {
+    try {
+      vdEchoIntro(state.expedition.combat);
+    } catch (e) {
+      console.error(e);
+    }
+  }
   if (template.ai === "soeurs") {
     try {
       vdSistersIntro(state.expedition.combat);
@@ -70613,7 +70620,7 @@ function updateMusic() {
     } catch (e) {}
     return;
   }
-  if (_inGame && !state.musicOff && _me && _me.ai === "soeurs") {
+  if (_inGame && !state.musicOff && _me && (_me.ai === "soeurs" || _me.ai === "echo")) {
     AmbientMusic.stop();
     BossMusic.stop();
     try {
@@ -88929,6 +88936,10 @@ const PATCH_NOTES = [
       "🗡️ Runelame : ses lames ignorent la Force, elle restait donc la classe la plus fragile. Son Esprit donne maintenant aussi +3 PV par point.",
       "🔮 Nouvelle carte « Puissance magique » dans les stats de l'Occultiste et de l'Alchimiste, avec son détail au survol : c'est elle qui fait les dégâts des sorts.",
       "💥 Le plafond des dégâts critiques (×5) s'applique maintenant après les compétences, les panoplies et les gemmes, qui permettaient de le dépasser. Rien n'est perdu : tout ce qui dépasse ×5 devient de la chance de critique (+0,1 % par +0,01, jusqu'à 85 %). La Chance fait donc toujours monter tes dégâts et ton BP.",
+      "⚖️ XP des boss du Néant corrigée : les boss Corrompus (Gardien, Liche, Colosse et Ignis du Néant), le Sphinx, l'Oiseau de Glace, le Léviathan Kraken et les Sœurs Déesses rapportaient ~30 fois l'XP d'un monstre pour seulement 3 fois ses PV. Ils passent à ×8, comme le Néant Éveillé (Kraken : 1,16 M → 314 000 XP). En échange, les élites du Désert, du Pic, de l'Archipel et des Tours Dorées rapportent maintenant ×2 d'XP, comme ailleurs.",
+      "🌑 Les Tours Corrompues : une fois les Sœurs Déesses vaincues, les Tours Dorées ne sont plus verrouillées. Le Néant les a envahies et l'Écho des Sœurs garde désormais leur sommet. La première rencontre ouvre un dialogue inédit sur le passé d'Helia et d'Armine (combat en pause).",
+      "🪙 Nouveau trophée de gardien : l'Ombrin, laissé par l'Écho des Sœurs. Cette pièce de fer noir renferme une Lumin victime du pouvoir de la Bourse d'Ébène. Il compte comme trophée dans la Forge Mythique.",
+      "✨ Nouvelle constellation « Les Sœurs Jumelles » (Chance de critique +0,5 / +0,75 / +1,25 %), allumée en battant l'Écho. Au Miroir des Souvenirs : le dialogue de l'Écho se revit, et l'Écho rejoint les combats en souvenir.",
       "✨ Les compétences « +X % Esprit » comptent maintenant aussi pour les PM, et pour l'ATK des lames et les PV de la Runelame.",
       "🛡️ Titre « Paré(e) pour la Guerre » : les panoplies de 3 pièces (Runelame) affichaient 3/4. La progression montre maintenant les vraies pièces (3/3).",
       "↺ Une réinitialisation des points gratuite est offerte à tout le monde pour refaire ton build. Si tu avais encore ta première gratuite, tu en as maintenant deux.",
@@ -93996,6 +94007,33 @@ const ItemIcons = (() => {
     ].forEach(([a, b]) => t.p(a, b, 2, 1, C.m));
     t.p(7, 7, 2, 2, "#ffffff");
   };
+  // PIÈCE : Ombrin, fer noir fissuré de braise et spirale incandescente
+  T.coin = (t, o) => {
+    t.disc(8, 8, 7, "#0c0a09");
+    t.disc(8, 8, 6, "#3a3431");
+    t.disc(8, 8, 5, o.col || "#1c1917");
+    // reflet du bord en haut à gauche
+    [[5, 2], [4, 3], [3, 4], [6, 2], [2, 6]].forEach(([a, b]) => t.p(a, b, 1, 1, "#78716c"));
+    // fissures de braise
+    [[4, 6], [4, 11], [5, 12], [12, 5], [12, 6], [12, 10], [11, 12]].forEach(([a, b]) => t.p(a, b, 1, 1, "#7c2d12"));
+    const S = [
+      [10, 3], [9, 3], [8, 4], [7, 5], [6, 6], [6, 7], [5, 8], [5, 9], [6, 10], [7, 11], [8, 11], [9, 11],
+      [10, 10], [10, 9], [9, 8], [8, 8], [7, 9], [8, 10],
+    ];
+    const on = new Set(S.map(([a, b]) => a + "," + b));
+    // lueur sombre autour de la spirale
+    S.forEach(([a, b]) =>
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+        const x = a + dx,
+          y = b + dy;
+        if (!on.has(x + "," + y) && x > 2 && x < 14 && y > 2 && y < 14) t.p(x, y, 1, 1, "#4a1d0c");
+      })
+    );
+    S.forEach(([a, b]) => t.p(a, b, 1, 1, o.glow || "#ea580c"));
+    [[9, 3], [7, 5], [5, 8], [7, 11], [10, 10]].forEach(([a, b]) => t.p(a, b, 1, 1, "#fb923c"));
+    t.p(10, 3, 1, 1, "#fed7aa");
+    t.p(8, 10, 1, 1, "#fed7aa");
+  };
   T.hourglass = (t, o) => {
     const C = R(o.col);
     t.p(3, 1, 10, 2, "#8a5a32");
@@ -94476,6 +94514,7 @@ const ItemIcons = (() => {
     braise_corrompue: ["ember", { col: "#2e1065", flame: "#c026d3" }],
     brume_corrompue: ["cloud", { col: "#7e22ce", swirl: "#e879f9" }],
     oeil_leviathan: ["eye", { col: "#0d9488" }],
+    ombrin: ["coin", { col: "#292524", glow: "#f97316" }],
     anguille_orage: [
       "fish",
       {
@@ -101262,6 +101301,13 @@ const VD_RES = {
     desc: "[Trophée de l'Oiseau de Glace] Elle gèle tout ce qu'elle touche. Requise par la Forge Mythique.",
     c: ["#0c4a6e", "#38bdf8", "#f0f9ff"],
   },
+  ombrin: {
+    nom: "Ombrin",
+    icone: "🪙",
+    valeurOr: 30000,
+    desc: "[Trophée de l'Écho des Sœurs] Une pièce de fer noir. La Lumin qu'elle renferme a été victime du pouvoir de la Bourse d'Ébène : elle dégage un pouvoir sombre et puissant. Requis par la Forge Mythique.",
+    c: ["#0c0a09", "#292524", "#f97316"],
+  },
   oeil_leviathan: {
     nom: "Œil du Léviathan",
     icone: "👁️",
@@ -101361,7 +101407,7 @@ const VD_MYTH = {
   set: { or: 10000, fragment_corrompu: 25, each: 15 },
 };
 const VD_TRI = ["sable_mirage", "givre_eternel", "ecaille_abyssale"],
-  VD_TROPH = ["coeur_mirage", "plume_glaciale", "oeil_leviathan"];
+  VD_TROPH = ["coeur_mirage", "plume_glaciale", "oeil_leviathan", "ombrin"];
 function VD() {
   if (!state.vd || typeof state.vd !== "object") state.vd = { open: {}, soeurs: 0 };
   return state.vd;
@@ -101388,7 +101434,6 @@ function vdLockReason(b) {
   if ((b.gold || b.story) && !vdSpared()) return "Rejoindre Malakor";
   if (b.arch && !vdStones()) return "Réunir les deux Lumins";
   if (b.gold && !V.kraken && !(V.soeurs > 0)) return "Briser les sceaux de l'Archipel";
-  if (b.gold && (V.soeurs || 0) > 0) return "Les Sœurs ont disparu";
   if (V.open[b.id]) return "";
   if (heroBP() >= vdReqBP(b)) {
     V.open[b.id] = 1;
@@ -101470,6 +101515,8 @@ function vdLockReason(b) {
         goldC: false,
         lootComp: v.comp,
         elite: i === v.mons.length,
+        // 1.89.1 : une élite rapporte ×2 d'XP, comme dans les autres biomes
+        ...(i === v.mons.length ? { xp: Math.round(ref.xp * GOLD_F * 2) } : {}),
         niveau: Math.round(140 + 6 * v.f),
       });
     });
@@ -101478,7 +101525,7 @@ function vdLockReason(b) {
   T("td_seraphin", "Séraphin Solaire", "spectre_calcine", 0.9);
   T("td_chevalier", "Chevalier d'Écume", "chevalier_eteint", 1);
   T("td_pretresse", "Prêtresse de Magma", "salamandre", 0.95);
-  T("td_archonte", "Archonte Doré", "sentinelle_filon", 1.8, { elite: true });
+  T("td_archonte", "Archonte Doré", "sentinelle_filon", 1.8, { elite: true, xp: Math.round(ref.xp * GOLD_F * 2) });
   MON.boss_soeurs = {
     id: "boss_soeurs",
     nom: "BOSS : Helia & Armine, les Sœurs Déesses",
@@ -101490,11 +101537,21 @@ function vdLockReason(b) {
     pvMax: Math.round(mal.pvMax * na.pv * 2.44),
     atk: Math.round(mal.atk * na.atk * 2.0),
     def: Math.round(mal.def * na.def * 2.2),
-    xp: Math.round(mal.xp * na.xp * 2),
+    xp: Math.round(ref.xp * GOLD_F * 8), // 1.89.1 : ×8 l'XP d'un monstre (au lieu de ×27,6)
     or: Math.round(mal.or * na.or * 2),
     lootComp: "plume_doree",
     spriteType: "soeurs",
     sprite: "",
+  };
+  // 1.89.1 : l'Écho des Sœurs garde les Tours Corrompues (après l'histoire) ; mêmes stats que le boss des Tours
+  MON.boss_echo = {
+    ...MON.boss_soeurs,
+    id: "boss_echo",
+    nom: "BOSS : L'Écho des Sœurs",
+    ai: "echo",
+    spriteType: "soeurs_echo",
+    vdEcho: true,
+    lootComp: "ombrin",
   };
   VD_LIST.forEach(v => {
     const base = vdBiome(v.base),
@@ -101533,7 +101590,7 @@ function vdLockReason(b) {
         pvMax: Math.round((mal.pvMax * na.pv * v.f * 1.1) / d.pv),
         atk: Math.round((mal.atk * na.atk * v.f) / d.atk),
         def: Math.round((mal.def * na.def * v.f) / d.def),
-        xp: Math.round((mal.xp * na.xp * v.f) / d.xp),
+        xp: Math.round((ref.xp * k * 8) / d.xp), // 1.89.1 : ×8 l'XP d'un monstre de la zone (au lieu de ×29,6)
         or: Math.round((mal.or * na.or * v.f) / d.or),
       };
     } else if (!v.gold) {
@@ -101549,7 +101606,7 @@ function vdLockReason(b) {
         pvMax: Math.round((mal.pvMax * na.pv * v.f) / d.pv),
         atk: Math.round((mal.atk * na.atk * v.f) / d.atk),
         def: Math.round((mal.def * na.def * v.f) / d.def),
-        xp: Math.round((mal.xp * na.xp * v.f) / d.xp),
+        xp: Math.round((ref.xp * k * 8) / d.xp), // 1.89.1 : ×8 l'XP d'un monstre de la zone (au lieu de ×29,6)
         or: Math.round((mal.or * na.or * v.f) / d.or),
         niveau: b0.niveau,
       };
@@ -102052,6 +102109,15 @@ drawMonster128 = function (cv, m, t) {
       return;
     } catch (e) {}
   }
+  if (m && m.spriteType === "soeurs_echo") {
+    try {
+      const x = cv.getContext("2d");
+      x.clearRect(0, 0, cv.width, cv.height);
+      x.imageSmoothingEnabled = false;
+      x.drawImage(vdEchoFrame(Math.floor((t || 0) * 4) % 4, 0.4), 0, 34 + Math.round(Math.sin((t || 0) * 2) * 2), 128, 88);
+      return;
+    } catch (e) {}
+  }
   if (m && m.spriteType === "soeurs") {
     try {
       const x = cv.getContext("2d");
@@ -102173,6 +102239,10 @@ drawBiomeSplashes = function (t) {
           const x = cv.getContext("2d");
           x.imageSmoothingEnabled = false;
           x.drawImage(vdSkySplash(cv.width), 0, 30, cv.width, 170, 0, 0, cv.width, 140);
+          if (b && b.tc) {
+            vdCorruptFx(x, cv.width, 140, t);
+            return;
+          }
           for (let i = 0; i < 10; i++) {
             const ph = (t * 0.06 + i * 0.1) % 1;
             x.fillStyle = `rgba(234,179,8,${(0.9 - ph * 0.6).toFixed(2)})`;
@@ -102379,6 +102449,7 @@ try {
 // Les Sœurs Déesses dans la scène de combat : grandes, nettes, auréole dorée
 function vdDrawScene(ctx, m, t, ek, hk) {
   try {
+    if (m.vdEcho) return vdEchoDraw(ctx, m, t, ek, hk);
     if (m.vdBig) return vdBigDraw(ctx, m, t, ek, hk);
     if (m.fused) {
       // la Trinité Déchue : plus grande, cheveux élémentaires, trois yeux
@@ -102805,6 +102876,10 @@ rollDifficultyLoot = function (enemy, biome) {
           showToast(`💗 Cœur de ${VD_INF[iz].nom} trouvé !`);
         }
       }
+      if (enemy.ai === "echo") {
+        const V = VD();
+        V.echo = (V.echo || 0) + 1;
+      }
       if (enemy.ai === "soeurs") {
         const V = VD();
         V.soeurs = (V.soeurs || 0) + 1;
@@ -102846,10 +102921,10 @@ function vdPanelHtml() {
         sel = state.expedition.biomeId === b.id,
         r = me / Math.max(1, b.bp);
       const replay = (b.gold || b.story) && done && !vdSpared();
-      return `<div class="bs-card vd-card ${b.gold ? "vd-gold" : ""} ${sel ? "bs-card-on" : ""} ${why ? "bs-card-lock" : ""}" data-vd-id="${b.id}" role="button" tabindex="0">
+      return `<div class="bs-card vd-card ${b.gold && !b.tc ? "vd-gold" : ""} ${sel ? "bs-card-on" : ""} ${why ? "bs-card-lock" : ""}" data-vd-id="${b.id}" role="button" tabindex="0">
           <canvas data-biome-splash="${b.id}" width="320" height="140" class="bs-canvas"></canvas><div class="bs-shade"></div>
-          <div class="bs-name">${b.nom}<span class="bs-bp ${b.gold ? "gold" : "vd"} ${r >= 1 ? "" : "low"}" title="BP conseillé">⚔️ ${bpFmt(b.bp)}</span></div>
-          ${why ? `<div class="bs-locktxt">🔒 ${why}${replay ? `<button type="button" class="ui-btn vd-replay" data-vd-replay>↺ Rejouer l'histoire ?</button>` : ""}</div>` : `<div class="bs-diffs"><div class="bs-diff ${sel ? "bs-diff-on" : ""}" style="width:auto;padding:0 8px;flex-direction:row;gap:5px"><span class="bs-diff-ic">${b.gold ? "🏯" : "🌀"}</span><span class="bs-diff-tx">Entrer</span></div></div>`}
+          <div class="bs-name">${b.nom}<span class="bs-bp ${b.gold && !b.tc ? "gold" : "vd"} ${r >= 1 ? "" : "low"}" title="BP conseillé">⚔️ ${bpFmt(b.bp)}</span></div>
+          ${why ? `<div class="bs-locktxt">🔒 ${why}${replay ? `<button type="button" class="ui-btn vd-replay" data-vd-replay>↺ Rejouer l'histoire ?</button>` : ""}</div>` : `<div class="bs-diffs"><div class="bs-diff ${sel ? "bs-diff-on" : ""}" style="width:auto;padding:0 8px;flex-direction:row;gap:5px"><span class="bs-diff-ic">${b.gold && !b.tc ? "🏯" : "🌀"}</span><span class="bs-diff-tx">Entrer</span></div></div>`}
         </div>`;
     })
     .join("");
@@ -105529,7 +105604,7 @@ function vdCostHtml(c) {
   return `<span class="px-2 py-1 rounded bg-slate-900 border ${ok(state.or, c.or)}"><i class=pxi-or></i> ${c.or.toLocaleString("fr-FR")}</span>
         <span data-where="fragment_corrompu" title="Fragment Corrompu — où le trouver ?" class="cursor-pointer hover:brightness-125 px-2 py-1 rounded bg-slate-900 border ${ok(state.ressources.fragment_corrompu || 0, c.fragment_corrompu)}"><img class="vd-ri" src="${vdResIcon("fragment_corrompu")}"> ${state.ressources.fragment_corrompu || 0}/${c.fragment_corrompu}</span>
         ${VD_TRI.map(id => `<span data-where="${id}" class="cursor-pointer hover:brightness-125 px-2 py-1 rounded bg-slate-900 border ${ok(state.ressources[id] || 0, c.each)}" title="${UNIVERS_CONFIG.ressources[id].nom} — où le trouver ?"><img class="vd-ri" src="${vdResIcon(id)}"> ${state.ressources[id] || 0}/${c.each}</span>`).join("")}
-        ${c.trophy ? `<span class="px-2 py-1 rounded bg-slate-900 border ${ok(vdTrophTotal(), c.trophy)}" title="Cœur de Mirage, Plume Glaciale ou Œil du Léviathan">${VD_TROPH.map(id => `<img data-where="${id}" class="vd-ri cursor-pointer" title="${UNIVERS_CONFIG.ressources[id].nom} — où le trouver ?" src="${vdResIcon(id)}">`).join("")} ${vdTrophTotal()}/${c.trophy} trophée de gardien</span>` : ""}`;
+        ${c.trophy ? `<span class="px-2 py-1 rounded bg-slate-900 border ${ok(vdTrophTotal(), c.trophy)}" title="Cœur de Mirage, Plume Glaciale, Œil du Léviathan ou Ombrin">${VD_TROPH.map(id => `<img data-where="${id}" class="vd-ri cursor-pointer" title="${UNIVERS_CONFIG.ressources[id].nom} — où le trouver ?" src="${vdResIcon(id)}">`).join("")} ${vdTrophTotal()}/${c.trophy} trophée de gardien</span>` : ""}`;
 }
 function vdPay(c) {
   const R = state.ressources,
@@ -107397,6 +107472,20 @@ const SNC_CONS = [
     ],
   },
   {
+    id: "echo",
+    nom: "Les Sœurs Jumelles",
+    lit: () => _vdOk(() => (VD().echo || 0) > 0),
+    stat: "critChance",
+    v: [0.005, 0.0075, 0.0125],
+    lab: "Chance de critique",
+    st: [
+      [80, 62],
+      [90, 52],
+      [100, 62],
+      [110, 52],
+    ],
+  },
+  {
     id: "trinite",
     nom: "La Trinité Déchue",
     lit: () => _vdOk(() => (VD().soeurs || 0) > 0),
@@ -107622,6 +107711,7 @@ function sncOpen(tab) {
         ["🌊", "Les sceaux brisés", "Après la chute du Léviathan.", !!V.kraken, "kraken"],
         ["👁️", "L'œil de Limuze", "« Elle est vivante… »", (V.soeurs || 0) > 0, "oeil"],
         ["🎞️", "Le générique de l'Acte I", "Ton aventure, en images.", !!V.cred, "cred"],
+        ["🌑", "L'Écho des Sœurs", "« Vois-tu ce que tu as fait de notre monde ? »", !!V.echoDlg, "echo"],
       ];
     box.innerHTML = `<div class="melvor-card p-4 space-y-3">${hd("🪞", "Miroir des Souvenirs", "Un bassin d'eau étoilée où revivre les grands moments de l'histoire.")}
           ${it
@@ -107724,6 +107814,7 @@ const SNC_MEMB = [
   ["void_desert", "🏜️"],
   ["void_pic", "🏔️"],
   ["void_archipel", "⛈️"],
+  ["tours_dorees", "🌑"],
 ];
 function sncMemList() {
   return SNC_MEMB.map(([bid, ic]) => {
@@ -107947,6 +108038,7 @@ function sncClick(e) {
     else if (k === "kraken") vdKrakenDlg(true);
     else if (k === "oeil") vdEndDlg(true);
     else if (k === "cred") credStart(true);
+    else if (k === "echo") vdEchoIntro(null, true);
     else if (k.startsWith("boss:")) sncMemFight(k.slice(5));
     return;
   }
@@ -108067,6 +108159,7 @@ renderStarForgeView = function () {
 const _vdIc = {};
 function vdResIcon(id) {
   if (_vdIc[id]) return _vdIc[id];
+  if (id === "ombrin" && typeof ItemIcons !== "undefined" && ItemIcons.has(id)) return (_vdIc[id] = ItemIcons.canvas(id).toDataURL());
   const r = VD_RES[id] || VD_RES.fragment_corrompu,
     c = document.createElement("canvas");
   c.width = c.height = 16;
@@ -108193,6 +108286,20 @@ function vdResIcon(id) {
       ".#ooooo#.",
       "..#####..",
     ],
+    ombrin: [
+      "...######...",
+      "..#oooooo#..",
+      ".#oooohhoo#.",
+      "#ooohoooooo#",
+      "#oohoohhhoo#",
+      "#oohohooohh#",
+      "#oohohohooh#",
+      "#ooohoohoh#.",
+      "#oooohhhoo#.",
+      ".#oooooooo#.",
+      "..#oooooo#..",
+      "...######...",
+    ],
     plume_doree: [
       ".......##",
       "......#hO#",
@@ -108315,6 +108422,258 @@ try {
 window.addEventListener("DOMContentLoaded", () => {
   setInterval(vdTick, 1500);
 });
+
+
+/* ===== 1.89.1 : Les Tours Corrompues et l'Écho des Sœurs ===== */
+// Après la victoire contre les Sœurs (histoire), les Tours Dorées deviennent les Tours Corrompues, gardées par l'Écho.
+function vdTcOn() {
+  try {
+    return typeof state !== "undefined" && state && state.vd && (state.vd.soeurs || 0) > 0;
+  } catch (e) {
+    return false;
+  }
+}
+try {
+  const b = UNIVERS_CONFIG.biomes.find(x => x.id === "tours_dorees");
+  if (b) {
+    const d = b.difficultes[0],
+      nom0 = b.nom,
+      desc0 = d.desc,
+      th0 = b.theme;
+    Object.defineProperty(b, "tc", { get: vdTcOn, configurable: true });
+    const ic0 = b.icone;
+    Object.defineProperty(b, "icone", { get: () => (vdTcOn() ? "🌑" : ic0), set: () => {}, configurable: true });
+    Object.defineProperty(b, "nom", { get: () => (vdTcOn() ? "Les Tours Corrompues" : nom0), set: () => {}, configurable: true });
+    Object.defineProperty(b, "theme", { get: () => (vdTcOn() ? "skyvoid" : th0), set: () => {}, configurable: true });
+    Object.defineProperty(b, "boss", { get: () => (vdTcOn() ? "boss_echo" : "boss_soeurs"), set: () => {}, configurable: true });
+    Object.defineProperty(d, "boss", { get: () => (vdTcOn() ? "boss_echo" : "boss_soeurs"), set: () => {}, configurable: true });
+    Object.defineProperty(d, "nom", { get: () => (vdTcOn() ? "Corrompu — Tours du Néant" : "Refuge des Déesses"), set: () => {}, configurable: true });
+    Object.defineProperty(d, "court", { get: () => (vdTcOn() ? "Corrompu" : "Refuge"), set: () => {}, configurable: true });
+    Object.defineProperty(d, "icone", { get: () => (vdTcOn() ? "🌀" : "🏯"), set: () => {}, configurable: true });
+    const descTc = "Les Sœurs ont disparu, et le Néant a pris leurs tours. Au sommet, un écho d'Helia et d'Armine refuse de s'éteindre.";
+    Object.defineProperty(d, "desc", { get: () => (vdTcOn() ? descTc : desc0), set: () => {}, configurable: true });
+    Object.defineProperty(b, "desc", { get: () => (vdTcOn() ? descTc : desc0), set: () => {}, configurable: true });
+  }
+} catch (e) {
+  console.error(e);
+}
+// Le Néant sur le décor doré : teinte violette, ciel fissuré, soleil devenu œil, particules qui montent
+function vdCorruptFx(ctx, W, H, t) {
+  ctx.save();
+  ctx.globalCompositeOperation = "multiply";
+  ctx.fillStyle = "rgba(92,40,130,0.85)";
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = "source-over";
+  let g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "rgba(20,4,40,0.55)");
+  g.addColorStop(0.6, "rgba(20,4,40,0)");
+  g.addColorStop(1, "rgba(60,10,90,0.55)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  const k = W / 640;
+  const fail = (x, y, n, sg) => {
+    ctx.strokeStyle = "rgba(240,171,252,0.9)";
+    ctx.lineWidth = 2;
+    ctx.shadowColor = "#d946ef";
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.moveTo(x * k, y);
+    for (let i = 0; i < n; i++) {
+      x += 10 + ((i * 37) % 9);
+      y += (i % 2 ? 7 : -5) * sg;
+      ctx.lineTo(x * k, y);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  };
+  fail(70, 30, 7, 1);
+  fail(300, 18, 9, -1);
+  fail(520, 50, 5, 1);
+  const sx = W * 0.72,
+    sy = 40;
+  g = ctx.createRadialGradient(sx, sy, 2, sx, sy, 60);
+  g.addColorStop(0, "rgba(250,232,255,1)");
+  g.addColorStop(0.2, "rgba(192,38,211,0.8)");
+  g.addColorStop(1, "rgba(76,29,149,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(sx - 60, sy - 60, 120, 120);
+  ctx.fillStyle = "#0a0014";
+  ctx.beginPath();
+  ctx.ellipse(sx, sy, 4, 11, 0, 0, 7);
+  ctx.fill();
+  for (let i = 0; i < 40; i++) {
+    const ph = (t * 0.08 + i * 0.025) % 1;
+    ctx.fillStyle = `rgba(232,121,249,${(0.9 - ph * 0.8).toFixed(2)})`;
+    ctx.fillRect((i * 53.3 + Math.sin(t + i) * 10) % W, H - ph * H, 2, 2);
+  }
+  ctx.restore();
+}
+try {
+  BIOME_SCENES.skyvoid = (ctx, W, t, walk) => {
+    drawSkyGoldScene(ctx, W, t, walk);
+    vdCorruptFx(ctx, W, 210, t);
+  };
+} catch (e) {}
+// Sprite : les Sœurs « masque tombé », teintées de Néant (cache par image et par teinte)
+const _vdEchoC = {};
+function vdEchoFrame(fr, a) {
+  const key = fr + ":" + a;
+  if (_vdEchoC[key]) return _vdEchoC[key];
+  const src = vdSistersPairEvil(fr),
+    c = document.createElement("canvas");
+  c.width = src.width;
+  c.height = src.height;
+  const x = c.getContext("2d");
+  x.drawImage(src, 0, 0);
+  x.globalCompositeOperation = "source-atop";
+  x.fillStyle = `rgba(124,58,237,${a})`;
+  x.fillRect(0, 0, c.width, c.height);
+  return (_vdEchoC[key] = c);
+}
+function vdEchoDraw(ctx, m, t, ek, hk) {
+  const fr = Math.floor(t * 4) % 4,
+    S = 3,
+    w = 64 * S,
+    h = 44 * S,
+    flash = ek >= 0 && ek < 0.16,
+    kick = ek >= 0 && ek < 0.22 ? Math.sin((ek / 0.22) * Math.PI) : 0,
+    lunge = hk >= 0 && hk < 0.3 ? Math.round(-22 * Math.sin((hk / 0.3) * Math.PI)) : 0,
+    bob = Math.round(Math.sin(t * 2) * 2),
+    cx = 470 + Math.round(10 * kick) + lunge,
+    by = 186,
+    ox = Math.round(cx - w / 2),
+    oy = by - h + bob + Math.round(kick * 3);
+  ctx.save();
+  const g = ctx.createRadialGradient(cx, by - h * 0.5, 6, cx, by - h * 0.5, w * 0.6);
+  g.addColorStop(0, m.united ? "rgba(232,121,249,0.55)" : "rgba(192,38,211,0.4)");
+  g.addColorStop(1, "rgba(76,29,149,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(cx - w, by - h * 1.4, w * 2, h * 1.5);
+  ctx.fillStyle = "rgba(20,5,40,0.45)";
+  ctx.beginPath();
+  ctx.ellipse(cx, by - 1, w * 0.42, 5, 0, 0, 7);
+  ctx.fill();
+  ctx.imageSmoothingEnabled = false;
+  // double spectral qui tremble
+  ctx.globalAlpha = 0.5 + 0.12 * Math.sin(t * 3);
+  ctx.drawImage(vdEchoFrame(fr, 0.9), ox + Math.round(Math.sin(t * 7) * 5), oy - 2, w, h);
+  ctx.globalAlpha = 0.92;
+  ctx.drawImage(vdEchoFrame(fr, 0.5), ox, oy, w, h);
+  ctx.globalAlpha = 1;
+  // le Néant qui s'échappe de leurs robes
+  for (let i = 0; i < 18; i++) {
+    const ph = (t * 0.5 + i / 18) % 1;
+    ctx.fillStyle = `rgba(232,121,249,${(0.85 * (1 - ph)).toFixed(2)})`;
+    ctx.fillRect(Math.round(cx - w * 0.4 + ((i * 37) % Math.round(w * 0.8))), Math.round(by - 10 - ph * h * 0.9), 3, 3);
+  }
+  // lignes qui glitchent
+  const src = vdEchoFrame(fr, 0.5);
+  for (let y = 0; y < 44; y += 2) {
+    if (Math.sin(t * 9 + y * 7.3) > 0.9) {
+      ctx.clearRect(ox, oy + y * S, w, S);
+      ctx.drawImage(src, 0, y, 64, 1, ox + Math.round(Math.sin(t * 20 + y) * 6), oy + y * S, w, S);
+    }
+  }
+  if (flash) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.6 * (1 - ek / 0.16);
+    ctx.drawImage(vdEchoFrame(fr, 0), ox, oy, w, h);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+  ctx.restore();
+  if (m.shield > 0) {
+    ctx.strokeStyle = "rgba(232,121,249,0.6)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, by - h * 0.45, w * 0.55, h * 0.6, 0, 0, 7);
+    ctx.stroke();
+  }
+  return true;
+}
+// Dialogue de l'Écho : la première fois seulement (combat en pause), rejouable au Miroir
+const VD_ECHO_DLG = [
+  ["HELIA", "Vois-tu ce que tu as fait de notre monde ?"],
+  ["ARMINE", "Sois {maudit|maudite}, {héros|héroïne}."],
+  ["HELIA", "Nous t'avons {créé|créée}. Nous t'avons donné la vie !"],
+  ["ARMINE", "Nous avons tenté de réparer notre erreur… de faire revivre le monde perdu."],
+  ["HELIA", "Si tu n'avais pas été aussi minable, Armine !"],
+  ["ARMINE", "Helia ! Comment oses-tu m'accuser ?!"],
+  ["HELIA", "C'est ta faute !"],
+  ["ARMINE", "Non, la tienne !"],
+  ["HELIA & ARMINE", "ASSEZ !"],
+  ["HELIA", "Ça n'a pas suffi… Malakor est toujours en vie…"],
+  ["ARMINE", "Mais la Bourse d'Ébène est encore entre nos mains. Tout espoir n'est pas perdu."],
+];
+let _vdEchoArt = null;
+function vdEchoArt() {
+  if (_vdEchoArt) return _vdEchoArt;
+  const src = vdSistersArt(true),
+    c = document.createElement("canvas");
+  c.width = src.width;
+  c.height = src.height;
+  const x = c.getContext("2d");
+  x.drawImage(src, 0, 0);
+  x.globalCompositeOperation = "multiply";
+  x.fillStyle = "rgba(110,50,160,0.9)";
+  x.fillRect(0, 0, c.width, c.height);
+  x.globalCompositeOperation = "destination-in";
+  x.drawImage(src, 0, 0);
+  return (_vdEchoArt = c.toDataURL());
+}
+function vdEchoIntro(c, replay) {
+  const V = VD();
+  if (!replay && V.echoDlg) {
+    try {
+      addExpLog("🌑 L'Écho des Sœurs se dresse de nouveau au sommet des Tours Corrompues.", "text-fuchsia-300 font-bold");
+    } catch (e) {}
+    return;
+  }
+  let el = document.getElementById("vd-ask");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "vd-ask";
+    document.body.appendChild(el);
+  }
+  if (c) c.hold = true;
+  const L = VD_ECHO_DLG,
+    art = vdEchoArt(),
+    col = w => (w === "HELIA" ? "#7dd3fc" : w === "ARMINE" ? "#fdba74" : "#f0abfc");
+  let i = 0;
+  const draw = () => {
+    const [w, t] = L[i],
+      last = i >= L.length - 1;
+    el.className = "vd-ask";
+    el.innerHTML = `<div class="mal-card"><div class="mal-art"><img src="${art}" alt=""></div><div class="mal-body"><div class="mal-who" style="color:${col(w)}">${w}</div><p class="mal-txt">${vdGenre(t)}</p>
+          <div class="mal-acts"><button type="button" class="ui-btn mal-btn ${last ? "bg-fuchsia-700 hover:bg-fuchsia-600" : "bg-slate-700 hover:bg-slate-600"}" data-a="n">${last ? (replay ? "Fermer" : "⚔️ Affronter l'Écho des Sœurs") : "Suivant ▶"}</button></div></div></div>`;
+  };
+  el.onclick = e => {
+    if (!e.target.closest("[data-a]")) return;
+    try {
+      RetroAudio.cursor();
+    } catch (er) {}
+    if (i < L.length - 1) {
+      i++;
+      draw();
+      return;
+    }
+    el.className = "hidden";
+    if (!replay) {
+      V.echoDlg = 1;
+      try {
+        saveGame();
+      } catch (er) {}
+    }
+    if (c) {
+      c.hold = false;
+      c.turn = "PLAYER";
+    }
+    try {
+      if (!replay) renderExpeditionView();
+    } catch (er) {}
+  };
+  draw();
+}
 
 </script>
   <script>
