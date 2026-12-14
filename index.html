@@ -10773,6 +10773,7 @@ const UNIVERS_CONFIG = {
   // RESSOURCES (MÉTIERS + RESSOURCES EXCLUSIVES D'EXPÉDITION)
   ressources: {
     // Consommables
+    
     potion_soin: {
       nom: "Potion de Soin",
       icone: "🧪",
@@ -14859,7 +14860,7 @@ function getHeroTotalStats() {
   const critExces = Math.max(0, (critBonusRaw <= 2 ? critBonusRaw : 2 + (critBonusRaw - 2) * 0.4) - 3.4);
   const critMult = +(1.6 + critBonus).toFixed(2);
   const lootBonusPct = Math.round(chance * 0.4 + bPeche.rareLootBonus + (_pal.loot || 0));
-  const xpMult = 1 + (lin.bonuses.xpMult || 0) + chance * 0.002 + (_pal.xp || 0) + _bb.xp + (typeof noelXpBonus === "function" ? noelXpBonus() : 0);
+  const xpMult = 1 + ((lin.bonuses.xpMult || 0) + chance * 0.002 + (_pal.xp || 0) + _bb.xp) * (1+(typeof noelXpBonus === "function" ? noelXpBonus() : 0) );
   const atbSpeedMult = 1 + (cls.bonuses.speedBonus || 0) + agiSpeedBonus(agilite);
 
   if (trace) {
@@ -24735,9 +24736,14 @@ function drawRiderProfileBase(cv, hero, t, pose) {
     if (fem && f !== "rieur") P(17, 10, 1, 1, "#fda4af"); // joue
   }
   if ((nain && !fem) || hero.barbe === "barbe") {
-    P(15, 12, 7, 4, hc);
+    P(15, 12, 7, 4, Whc);
     P(17, 16, 4, 1, hc);
     P(19, 12, 1, 1, hxDk(hc, 0.3));
+    if ((nain && !fem) || hero.barbe === "tresse") {
+      //tresse qui prend sous le menton, anneeau d'or
+      P(18, 17, 2, 2, hxDk(hc, 0.2));
+      P(18, 19, 2, 1, "#fbbf24");
+    }
   } else if (hero.barbe === "moustache") P(19, 11, 3, 1, hc);
   if (hero.marque === "cicatrice") {
     P(17, 6, 1, 6, "#b91c1c");
@@ -37395,6 +37401,7 @@ const BEARD_OPTS = [
   ["aucune", "Rasé"],
   ["moustache", "Moustache"],
   ["barbe", "Barbe"],
+  ["tresse", "Barbe Tresse"],
 ];
 const MARK_OPTS = [
   ["aucune", "Aucune"],
@@ -38351,7 +38358,7 @@ function heroPaint(px, hero, look, timeSec, poseTimer, isWalking, isCampfire, wo
   if (f === "classique" && (!hero.barbe || hero.barbe === "aucune") && !isNain && !isFem)
     px(15, 13 + y, 2, 1, hxMix(skin, "#7f1d1d", 0.4)); // bouche droite, un peu plus haute
 
-  if (isNain && isFem) {
+  if (isNain && isFem && hero.barbe !== "tresse") {
     // naine : pas de barbe, petit nez rond et rosé
     px(16, 12 + y, 1, 1, hxMix(skin, "#e11d48", 0.22));
   } else if (isNain) {
@@ -51316,9 +51323,9 @@ function renderColorSwatches(containerId, colors, activeColor, onSelect, wheelTi
 /* 7. GESTION DU SAC & GÉNÉRATION D'ÉQUIPEMENT */
 const BAG_BASE = 50,
   BAG_STEP = 5,
-  BAG_MAX_UPG = 40; // 40 agrandissements (au lieu de 20)
+  BAG_MAX_UPG = 60; // 65 agrandissements (au lieu de 20)
 function bagUpgradeCost(n) {
-  return Math.round((300 * Math.pow(1.35, n)) / 10) * 10;
+  return Math.round((300 * Math.pow(1.33, n)) / 10) * 10;
 }
 function buyBagUpgrade() {
   const n = state.sacAgrandi || 0;
@@ -60035,6 +60042,17 @@ function renderInventoryInspector(entry) {
     if (isCons && (res.effet || res.potion)) {
       document.getElementById("btn-inv-use").addEventListener("click", () => {
         if ((state.ressources[entry.resId] || 0) <= 0) return;
+        if (res.effet && res.effet.choco) {
+          const ns = noelState();
+          if ((ns.choco || 0) - noelMs() > NOEL_CHOCO.max - NOEL_CHOCO.duree)
+            return showToast("☕ Tu as déjà 3 h de chocolat chaud d'avance !");
+          state.ressources[entry.resId]--;
+          ns.choco = Math.max(noelMs(), ns.choco || 0) + NOEL_CHOCO.duree;
+          showToast(`☕ +25 % d'XP pendant encore ${noelDuree(ns.choco - noelMs())}.`);
+          renderInventoryView();
+          saveGame();
+          return;
+        }
         const cb = state.expedition.combat;
         if (cb) {
           // en plein combat : l'objet passe par le système de tour
@@ -110820,6 +110838,15 @@ function noelSetup() {
     desc: "Monnaie du 🎄 Village de Noël (13 décembre → 3 janvier). À dépenser à la boutique des Flocons : ils fondent à la fin de l'événement.",
     sprite: "",
   };
+  UNIVERS_CONFIG.ressources.chocolat_chaud = {
+    nom: "Chocolat chaud",
+    icone: "☕",
+    cat: "Consommables",
+    valeurOr: 0,
+    effet: { choco: 1 },
+    desc: "25 % d'XP pendant 30 minutes (se cumule jusqu'a 3 h). A boire depuis le sac , même en combat.",
+    sprite:"",
+  }
   const g = UNIVERS_CONFIG.monstres.golem_geodes;
   UNIVERS_CONFIG.monstres.noel_givre = Object.assign({}, g, {
     id: "noel_givre",
@@ -111133,8 +111160,8 @@ function noelAcheter(id) {
     } catch (e) {}
     msg = `🎄 Titre « ${titreNom(TITRES.find(t => t.id === "lutin_noel"))} » débloqué ! (🧙 Héros)`;
   } else if (a.id === "chocolat") {
-    ns.choco = Math.max(noelMs(), ns.choco || 0) + NOEL_CHOCO.duree;
-    msg = `☕ Chocolat chaud : +25 % d'XP pendant encore ${noelDuree(ns.choco - noelMs())}.`;
+    state.ressources.chocolat_chaud = (state.ressources.chocolat_chaud || 0) +1;
+    msg =  "☕ Un chocolat chaud rejoint ton sac (Onglet Consommables).";
   } else if (a.id === "cadeau") msg = noelCadeau();
   RetroAudio.confirm();
   showToast(msg);
