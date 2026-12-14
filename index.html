@@ -8646,6 +8646,19 @@ html.th-parch .cr-pick * {
   --color-amber-300: #a14a0b;
   --color-amber-200: #92400e;
   --color-white: #2a1c12;
+  --color-cyan-200: #0e7490;
+  --color-yellow-200: #92400e;
+}
+/* création du héros : pastilles d'arme, badge NOUVEAU et niveau de prise en main lisibles sur parchemin */
+html.th-parch .cr-pick .bg-slate-950 {
+  background: #3a2818 !important;
+  color: #fde68a !important;
+}
+html.th-parch .cr-pick .bg-violet-600 {
+  color: #fff !important;
+}
+html.th-parch .cr-pick b[style*="color"] {
+  filter: brightness(0.55) saturate(1.6);
 }
 html.th-parch .cr-pick.on,
 html.th-parch .cr-pick.active,
@@ -27500,6 +27513,19 @@ const SKIN_CATALOG = [
     malakor: true,
   },
   {
+    // cadeau de Noël 2026 (code LUMENEIGE26) : toutes les classes avec une main gauche
+    id: "noel_boule",
+    slot: "bouclier",
+    nom: "Boule à Neige de LUMENIA",
+    rarete: "legendaire",
+    kind: "snowglobe",
+    main: "#1e3a8a",
+    trim: "#facc15",
+    desc: "🎁 Cadeau de Noël 2026 • un petit sapin sous verre, où la neige tombe sans fin.",
+    cadeau: true,
+    ach: "cadeau",
+  },
+  {
     id: "armure_pionnier",
     slot: "armure",
     nom: "Cuirasse du Pionnier de l'Aurore",
@@ -34011,6 +34037,55 @@ function noelWeaponPx(px, w, ix, iy, t) {
   return false;
 }
 // Grimoire Chocolat (main gauche de l'Occultiste)
+// Cadeau de Noël (code) : Boule à Neige, un sapin sous verre où la neige tombe sans fin
+function noelGlobePx(px, s, y, t) {
+  const tw = Math.floor(t * 2.5) % 2;
+  const pal = {
+    o: "#0c1a33",
+    n: "#1d4ed8",
+    b: "#1e3a8a",
+    G: "#e0f2fe",
+    g: "#93c5fd",
+    T: "#15803d",
+    U: "#22c55e",
+    Y: tw ? "#fef08a" : "#facc15",
+    t: "#78350f",
+    W: "#f8fafc",
+    w: "#cbd5e1",
+    R: "#dc2626",
+    r: "#991b1b",
+    K: "#facc15",
+    D: "#6b3f1d",
+    d: "#3b2210",
+  };
+  const m = [
+    "...ooooo...",
+    ".ooGgnnbbo.",
+    "oGgnnYnnnbo",
+    "oGnnnTnnnbo",
+    "onnnTUTnnbo",
+    "onnTUUTTnbo",
+    "onTUTTUTTbo",
+    "onnnntnnnbo",
+    ".oWWWWWWwo.",
+    "..oowwwoo..",
+    ".oRRRKRRro.",
+    "oDDDDDDDDdo",
+    ".ooooooooo.",
+  ];
+  pxwMap(px, m, 0, 13 + y, pal);
+  // flocons qui tombent dans la bulle
+  for (let i = 0; i < 5; i++) {
+    const ph = (t * 0.45 + i * 0.21) % 1,
+      fx = [2, 8, 3, 7, 5][i] + (Math.floor(t * 2 + i) % 2),
+      fy = 1 + Math.floor(ph * 6.5);
+    if (fx >= 1 && fx <= 9 && !(fy >= 3 && fx >= 3 && fx <= 7)) px(fx, 13 + y + fy, 1, 1, i % 2 ? "#ffffff" : "#dbeafe");
+  }
+  // guirlande qui clignote sur le sapin
+  px(5, 18 + y, 1, 1, tw ? "#ef4444" : "#fde047");
+  px(4, 19 + y, 1, 1, tw ? "#60a5fa" : "#ef4444");
+  px(7, 19 + y, 1, 1, tw ? "#fde047" : "#60a5fa");
+}
 function noelOffhandPx(px, s, y, t) {
   const pal = { o: "#1c0f06", C: "#7c4a24", c: "#4a2a12", L: "#9a6436", R: "#b91c1c", r: "#7f1d1d", Y: "#facc15" };
   const m = ["ooooo...", "oLCcLoo.", "oCCcCCo.", "occccccо".replace("о", "o"), "oLCcLCco", "oCCcCCco", "oYYYYYYo", "oRRRRRRo", "oRYRRYro", "oooooooo"];
@@ -36622,6 +36697,7 @@ function drawLegendOffhand(px, s, y, t) {
 }
 function drawOffhandSkin(px, s, y, t) {
   if (s && s.kind === "chocotome") return noelOffhandPx(px, s, y, t);
+  if (s && s.kind === "snowglobe") return noelGlobePx(px, s, y, t);
   if (PXW_ON && s && drawOffhandPx2(px, s, y, t)) return;
   if (s.kind && s.kind[0] === "l" && s.kind !== "lantern" && drawLegendOffhand(px, s, y, t)) return;
   if (s.kind === "stellarquiver") {
@@ -37488,9 +37564,28 @@ const PANTS_COLORS = ["#334155", "#1e293b", "#4a3f2e", "#78350f", "#1e1b4b", "#1
 const EYE_COLORS = ["#0f172a", "#1d4ed8", "#15803d", "#b45309", "#7f1d1d", "#a855f7", "#14b8a6"];
 
 // codes cadeaux (le code n'est pas stocké en clair, seulement son empreinte)
-const GIFT_CODES = { 1788267979: "pionnier", 735046340: "pionnier", 3378441200: "pionnier", 3118273198: "noel26" };
+const GIFT_CODES = { 1788267979: "pionnier", 735046340: "pionnier", 3378441200: "pionnier", 3118273198: "noel26", 384298772: "neige26" };
 // codes à récompense unique (une fois par personnage), avec date limite à l'heure du serveur (Paris)
 const GIFT_REWARDS = {
+  // LUMENEIGE26 : Boule à Neige de LUMENIA (skin main gauche exclusif), 20 Géodes, 10 000 Éclats de Forge
+  neige26: {
+    fin: Date.UTC(2027, 0, 3, 23, 0, 0), // 4 janvier 2027, minuit à Paris
+    txt: "Joyeuses fêtes",
+    give() {
+      const out = [];
+      window.__bagBypass = 1;
+      try {
+        state.ressources.geode = (state.ressources.geode || 0) + 20;
+        state.ressources.eclat_forge = (state.ressources.eclat_forge || 0) + 10000;
+      } finally {
+        window.__bagBypass = 0;
+      }
+      state.skinsPossedes = state.skinsPossedes || {};
+      state.skinsPossedes.noel_boule = true;
+      out.push("la ❄️ Boule à Neige de LUMENIA (main gauche)", "20 🪨 Géodes", "10 000 🔸 Éclats de Forge");
+      return out;
+    },
+  },
   noel26: {
     fin: Date.UTC(2027, 0, 3, 23, 0, 0), // 4 janvier 2027, minuit à Paris
     txt: "Joyeux Noël",
@@ -37664,8 +37759,8 @@ function renderWardrobeView() {
       cards.push(`<button type="button" ${own ? `data-skin-pick="${slot}:${k.id}"` : "disabled"} class="ui-btn p-2.5 rounded-lg border text-left ${on ? "border-amber-400 bg-slate-800" : "border-slate-700 bg-slate-900/70"} ${own ? "hover:border-slate-500" : "opacity-70"}">
             <canvas data-skin-prev="${slot}:${k.id}" width="128" height="128" class="pixelated w-16 h-16 mx-auto" style="${own ? "" : "filter:brightness(0.15) contrast(1.2)"}"></canvas>
             <div class="text-xs font-bold mt-1" style="color:${col}">${own ? k.nom : "???"}</div>
-            <div class="text-[10px] text-slate-400">${UNIVERS_CONFIG.raretes[k.rarete].nom} • ${k.noel ? "🎄 Village de Noël" : k.lumenia ? "🌟 Quête de Lumenia" : k.malakor ? "👁️ Don de Malakor" : k.beta ? "🌟 Exclusif Bêta" : k.faille ? (k.faille === "crypte" ? "🌊 Butin des Failles" : "🌿 Butin des Failles") : k.ach ? `${LEGEND_LINES[k.ligne].icon} Skin de classe` : getSkinDropPct(k).toFixed(1).replace(/\.0$/, "") + "% / trouvaille"}</div>
-            ${own ? `<div class="text-[10px] text-slate-500 mt-0.5">${k.desc}</div>` : k.noel ? `<div class="text-[10px] text-sky-300/90 mt-0.5">🔒 Boutique du Village de Noël (Flocons)</div>` : k.lumenia ? `<div class="text-[10px] text-amber-300/90 mt-0.5">🔒 Terminer l'Acte I de la quête</div>` : k.malakor ? `<div class="text-[10px] text-fuchsia-300/90 mt-0.5">🔒 Épargner Malakor au premier combat</div>` : k.beta ? `<div class="text-[10px] text-teal-300/90 mt-0.5">🔒 Code Pionnier (Discord)</div>` : k.faille ? `<div class="text-[10px] text-lime-300/90 mt-0.5">🔒 Vaincre ${k.faille === "crypte" ? "le Roi Noyé (Crypte Engloutie)" : "la Mère-Racine (Racines Creuses)"} en donjon coop (Cité du Sanctuaire)</div>` : k.ach ? `<div class="text-[10px] text-amber-300/80 mt-0.5">🔒 Succès « ${LEGEND_LINES[k.ligne].nom} »</div>` : '<div class="text-[10px] text-slate-500 mt-0.5">🔒 À trouver en expédition</div>'}
+            <div class="text-[10px] text-slate-400">${UNIVERS_CONFIG.raretes[k.rarete].nom} • ${k.noel ? "🎄 Village de Noël" : k.lumenia ? "🌟 Quête de Lumenia" : k.malakor ? "👁️ Don de Malakor" : k.beta ? "🌟 Exclusif Bêta" : k.cadeau ? "🎁 Cadeau de Noël 2026" : k.faille ? (k.faille === "crypte" ? "🌊 Butin des Failles" : "🌿 Butin des Failles") : k.ach ? `${LEGEND_LINES[k.ligne].icon} Skin de classe` : getSkinDropPct(k).toFixed(1).replace(/\.0$/, "") + "% / trouvaille"}</div>
+            ${own ? `<div class="text-[10px] text-slate-500 mt-0.5">${k.desc}</div>` : k.noel ? `<div class="text-[10px] text-sky-300/90 mt-0.5">🔒 Boutique du Village de Noël (Flocons)</div>` : k.lumenia ? `<div class="text-[10px] text-amber-300/90 mt-0.5">🔒 Terminer l'Acte I de la quête</div>` : k.malakor ? `<div class="text-[10px] text-fuchsia-300/90 mt-0.5">🔒 Épargner Malakor au premier combat</div>` : k.beta ? `<div class="text-[10px] text-teal-300/90 mt-0.5">🔒 Code Pionnier (Discord)</div>` : k.cadeau ? `<div class="text-[10px] text-rose-300/90 mt-0.5">🔒 Code cadeau de Noël (Discord)</div>` : k.faille ? `<div class="text-[10px] text-lime-300/90 mt-0.5">🔒 Vaincre ${k.faille === "crypte" ? "le Roi Noyé (Crypte Engloutie)" : "la Mère-Racine (Racines Creuses)"} en donjon coop (Cité du Sanctuaire)</div>` : k.ach ? `<div class="text-[10px] text-amber-300/80 mt-0.5">🔒 Succès « ${LEGEND_LINES[k.ligne].nom} »</div>` : '<div class="text-[10px] text-slate-500 mt-0.5">🔒 À trouver en expédition</div>'}
             ${on ? '<div class="text-[10px] text-amber-300 mt-1">✓ Équipé</div>' : ""}</button>`);
     });
     content = `<div class="grid grid-cols-2 md:grid-cols-3 gap-3">${cards.join("")}</div>`;
@@ -88937,6 +89032,8 @@ const PATCH_NOTES = [
       "🔮 Nouvelle carte « Puissance magique » dans les stats de l'Occultiste et de l'Alchimiste, avec son détail au survol : c'est elle qui fait les dégâts des sorts.",
       "💥 Le plafond des dégâts critiques (×5) s'applique maintenant après les compétences, les panoplies et les gemmes, qui permettaient de le dépasser. Rien n'est perdu : tout ce qui dépasse ×5 devient de la chance de critique (+0,1 % par +0,01, jusqu'à 85 %). La Chance fait donc toujours monter tes dégâts et ton BP.",
       "⚖️ XP des boss du Néant corrigée : les boss Corrompus (Gardien, Liche, Colosse et Ignis du Néant), le Sphinx, l'Oiseau de Glace, le Léviathan Kraken et les Sœurs Déesses rapportaient ~30 fois l'XP d'un monstre pour seulement 3 fois ses PV. Ils passent à ×8, comme le Néant Éveillé (Kraken : 1,16 M → 314 000 XP). En échange, les élites du Désert, du Pic, de l'Archipel et des Tours Dorées rapportent maintenant ×2 d'XP, comme ailleurs.",
+      "🎁 Nouveau code cadeau sur le Discord, jusqu'au 3 janvier : la Boule à Neige de LUMENIA, un skin de main gauche exclusif (un sapin sous verre où la neige tombe sans fin), avec 20 Géodes et 10 000 Éclats de Forge.",
+      "📜 Thème parchemin : les textes illisibles de la création du héros sont corrigés (bonus des lignées, prise en main des classes, armes, noms des attributs).",
       "🌑 Les Tours Corrompues : une fois les Sœurs Déesses vaincues, les Tours Dorées ne sont plus verrouillées. Le Néant les a envahies et l'Écho des Sœurs garde désormais leur sommet. La première rencontre ouvre un dialogue inédit sur le passé d'Helia et d'Armine (combat en pause).",
       "🪙 Nouveau trophée de gardien : l'Ombrin, laissé par l'Écho des Sœurs. Cette pièce de fer noir renferme une Lumin victime du pouvoir de la Bourse d'Ébène. Il compte comme trophée dans la Forge Mythique.",
       "✨ Nouvelle constellation « Les Sœurs Jumelles » (Chance de critique +0,5 / +0,75 / +1,25 %), allumée en battant l'Écho. Au Miroir des Souvenirs : le dialogue de l'Écho se revit, et l'Écho rejoint les combats en souvenir.",
@@ -120908,7 +121005,9 @@ const CiteMusic = (() => {
       ? k.faille === "crypte"
         ? "🌊 Butin de la Crypte"
         : "🌿 Butin des Racines"
-      : k.beta
+      : k.cadeau
+        ? "🎁 Cadeau de Noël 2026"
+        : k.beta
         ? "🌟 Exclusif bêta"
         : k.lumenia
           ? "🌟 Quête de Lumenia"
