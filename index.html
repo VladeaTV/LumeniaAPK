@@ -37764,7 +37764,7 @@ function renderWardrobeView() {
             <div class="space-y-1.5"><div class="text-xs text-slate-400">Marque du visage</div><div class="flex flex-wrap gap-2">${MARK_OPTS.map(([v, l]) => chip((h.marque || "aucune") === v, `data-opt="marque:${v}"`, l)).join("")}</div></div>
             <p class="text-[11px] text-slate-500">L'apparence est purement cosmétique et modifiable à tout moment. La lignée et la classe restent liées à vos statistiques.</p>
           </div>`;
-  } else if (h.classe === "runelame" && wardrobeTab === "arme") {
+  } else if (h.classe === "runelame" && wardrobeTab === "arme" && !myCat.some(k => k.slot === "arme" && k.cls === "runelame")) {
     content = `<div class="melvor-card p-6 text-center space-y-3"><div class="text-3xl">🔮</div>
           <div class="text-sm font-bold text-violet-200">Le Runelame ne manie pas d'arme</div>
           <div class="text-xs text-slate-400 max-w-md mx-auto">L'apparence de ses lames dépend de leur élément : faux et épées ruisselantes de sang, lames de cristal givré, flamberges ardentes, éclairs, kriss venimeux ou obsidienne du Néant. Tout se règle à l'Autel Runique.</div>
@@ -37773,7 +37773,7 @@ function renderWardrobeView() {
     const slot = wardrobeTab,
       equipped = h.skins[slot];
     const list = myCat
-      .filter(k => k.slot === slot)
+      .filter(k => k.slot === slot && (h.classe !== "runelame" || slot !== "arme" || k.cls === "runelame"))
       .sort((a, b) => UNIVERS_CONFIG.raretes[a.rarete].ordre - UNIVERS_CONFIG.raretes[b.rarete].ordre);
     const cards = [
       `<button type="button" data-skin-pick="${slot}:" class="ui-btn p-2.5 rounded-lg border text-left ${!equipped ? "border-amber-400 bg-slate-800" : "border-slate-700 bg-slate-900/70 hover:border-slate-500"}">
@@ -37792,6 +37792,11 @@ function renderWardrobeView() {
             ${on ? '<div class="text-[10px] text-amber-300 mt-1">✓ Équipé</div>' : ""}</button>`);
     });
     content = `<div class="grid grid-cols-2 md:grid-cols-3 gap-3">${cards.join("")}</div>`;
+    // Runelame : pas d'arme, mais ses lames peuvent prendre un skin (ex. Lames de Houx de Noël)
+    if (h.classe === "runelame" && slot === "arme")
+      content =
+        `<div class="text-[11px] text-slate-400 mb-3">🔮 Le Runelame ne manie pas d'arme : ces skins changent l'apparence de <b class="text-violet-200">ses lames runiques</b>. « Aucun » garde les lames de l'élément choisi à l'Autel Runique.</div>` +
+        content;
   }
 
   const odds = SKIN_WEIGHTS.map(
