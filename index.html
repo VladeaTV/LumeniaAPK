@@ -10773,7 +10773,6 @@ const UNIVERS_CONFIG = {
   // RESSOURCES (MÉTIERS + RESSOURCES EXCLUSIVES D'EXPÉDITION)
   ressources: {
     // Consommables
-    
     potion_soin: {
       nom: "Potion de Soin",
       icone: "🧪",
@@ -37572,9 +37571,30 @@ const PANTS_COLORS = ["#334155", "#1e293b", "#4a3f2e", "#78350f", "#1e1b4b", "#1
 const EYE_COLORS = ["#0f172a", "#1d4ed8", "#15803d", "#b45309", "#7f1d1d", "#a855f7", "#14b8a6"];
 
 // codes cadeaux (le code n'est pas stocké en clair, seulement son empreinte)
-const GIFT_CODES = { 1788267979: "pionnier", 735046340: "pionnier", 3378441200: "pionnier", 3118273198: "noel26", 384298772: "neige26" };
+const GIFT_CODES = { 1788267979: "pionnier", 735046340: "pionnier", 3378441200: "pionnier", 3118273198: "noel26", 384298772: "neige26", 1029814029: "pardon26" };
 // codes à récompense unique (une fois par personnage), avec date limite à l'heure du serveur (Paris)
 const GIFT_REWARDS = {
+  // PARDONFLOCONS : compensation des Flocons qui fondaient (100 Flocons, 20 Géodes, 10 000 Éclats de Forge)
+  pardon26: {
+    fin: Date.UTC(2027, 0, 3, 23, 0, 0), // 4 janvier 2027, minuit à Paris
+    txt: "Désolé pour les Flocons",
+    give() {
+      const out = [];
+      window.__bagBypass = 1;
+      try {
+        if (typeof noelActive === "function" && noelActive()) {
+          state.ressources.flocon_noel = (state.ressources.flocon_noel || 0) + 100;
+          out.push("100 ❄️ Flocons enchantés");
+        }
+        state.ressources.geode = (state.ressources.geode || 0) + 20;
+        state.ressources.eclat_forge = (state.ressources.eclat_forge || 0) + 10000;
+        out.push("20 🪨 Géodes", "10 000 🔸 Éclats de Forge");
+      } finally {
+        window.__bagBypass = 0;
+      }
+      return out;
+    },
+  },
   // LUMENEIGE26 : Boule à Neige de LUMENIA (skin main gauche exclusif), 20 Géodes, 10 000 Éclats de Forge
   neige26: {
     fin: Date.UTC(2027, 0, 3, 23, 0, 0), // 4 janvier 2027, minuit à Paris
@@ -56574,8 +56594,11 @@ function getDiscountedQty(rawQty) {
   return Math.max(1, Math.ceil(rawQty * (1 - stats.forgeDiscount)));
 }
 
+// sac plein : on ne forge pas d'équipement (sinon il partait à la vente / au recyclage auto sans prévenir)
+const forgeBagFull = rec => !!rec && rec.type === "equipement" && getUsedBagSlots() >= getMaxBagSlots();
 function canCraftRecipe(rec) {
   if (state.metiers.forge.niveau < rec.niveauForgeReq) return false;
+  if (forgeBagFull(rec)) return false;
   if (rec.classeReq && rec.classeReq !== state.hero.classe) return false;
   if (state.hero.classe === "runelame" && ["arme", "bouclier"].includes(forgeRecSlot(rec))) return false;
   if (rec.niveauPersoReq && state.hero.niveau < rec.niveauPersoReq) return false;
@@ -56590,6 +56613,7 @@ function canCraftRecipe(rec) {
 
 function craftRecipe(recId) {
   const rec = UNIVERS_CONFIG.recettesForge.find(r => r.id === recId);
+  if (forgeBagFull(rec)) return showToast("🎒 Sac plein : fais de la place avant de forger un équipement.");
   if (!rec || !canCraftRecipe(rec)) return;
   if (isEclatMiningLock("forge")) {
     showToast("⛔ Vous minez des Éclats : la Forge est inaccessible.");
@@ -57416,7 +57440,7 @@ function renderForgeView() {
       <div class="text-center text-[11px] text-slate-400">✨ <b class="text-white">+${sel.xpForge}</b> XP${sel.type === "sac" ? ` · 🎒 <b class="text-white">${sacN}/${sel.maxCraft}</b>` : ""}${sel.type === "consommable" ? ` · 🎒 <b class="text-white">${state.ressources[sel.resId] || 0}</b> · ×${sel.qty || 1}` : ""}</div>
       <div class="mslots">${slots}</div>
       <div class="text-center text-[10px] text-sky-300/80">📍 Touche un composant pour savoir où le trouver</div>
-      <button type="button" data-craft-id="${sel.id}" ${canCraftRecipe(sel) ? "" : "disabled"} class="ui-btn w-full py-3 rounded-xl text-sm font-bold bg-orange-600 hover:bg-orange-500 text-white disabled:opacity-40">${done ? "✓ Déjà fabriqué" : sel.type === "sac" ? `🔨 Fabriquer (${sacN}/${sel.maxCraft})` : "🔨 Fabriquer"}</button>
+      <button type="button" data-craft-id="${sel.id}" ${canCraftRecipe(sel) ? "" : "disabled"} class="ui-btn w-full py-3 rounded-xl text-sm font-bold bg-orange-600 hover:bg-orange-500 text-white disabled:opacity-40">${done ? "✓ Déjà fabriqué" : forgeBagFull(sel) ? "🎒 Sac plein : fais de la place" : sel.type === "sac" ? `🔨 Fabriquer (${sacN}/${sel.maxCraft})` : "🔨 Fabriquer"}</button>
     </div>`;
   }
   grid.classList.remove("scroll-pane");
@@ -58208,7 +58232,7 @@ function renderStarForgeView() {
             ${ingredientSourcesHtml(rec)}
           </div>
           <button type="button" data-craft-id="${rec.id}" ${!craftable ? "disabled" : ""} class="ui-btn w-full py-2.5 px-4 bg-fuchsia-700 hover:bg-fuchsia-600 text-white font-semibold rounded-lg text-xs">
-            ${mine ? "🌠 Forger" : `🔒 Réservé : ${UNIVERS_CONFIG.classes[rec.classeReq].nom}`}
+            ${mine ? (forgeBagFull(rec) ? "🎒 Sac plein : fais de la place" : "🌠 Forger") : `🔒 Réservé : ${UNIVERS_CONFIG.classes[rec.classeReq].nom}`}
           </button>
         </div>`;
   };
@@ -60042,12 +60066,14 @@ function renderInventoryInspector(entry) {
     if (isCons && (res.effet || res.potion)) {
       document.getElementById("btn-inv-use").addEventListener("click", () => {
         if ((state.ressources[entry.resId] || 0) <= 0) return;
+        // Chocolat chaud (Noël) : se boit à tout moment, même en combat, sans jouer le tour
         if (res.effet && res.effet.choco) {
           const ns = noelState();
           if ((ns.choco || 0) - noelMs() > NOEL_CHOCO.max - NOEL_CHOCO.duree)
             return showToast("☕ Tu as déjà 3 h de chocolat chaud d'avance !");
           state.ressources[entry.resId]--;
           ns.choco = Math.max(noelMs(), ns.choco || 0) + NOEL_CHOCO.duree;
+          RetroAudio.heal();
           showToast(`☕ +25 % d'XP pendant encore ${noelDuree(ns.choco - noelMs())}.`);
           renderInventoryView();
           saveGame();
@@ -101803,7 +101829,8 @@ makeEnemy = function (t) {
   const e = _vdMakeEnemy(t),
     b = vdBiome(state.expedition.biomeId);
   if (b && b.vd) {
-    if (b.void) {
+    if (b.void || (b.tc && !e.vdEcho)) {
+      // Tours Corrompues : les monstres sont corrompus comme dans les autres biomes du Néant (pas l'Écho)
       e.voidC = !e.vdBig;
       if (!e.vdBig && !/Néant$/.test(e.nom)) e.nom += " du Néant";
     } else e.goldC = true;
@@ -102340,7 +102367,7 @@ renderBiomeSceneCanvasInner = function (t, dt) {
     const b = vdBiome(state.expedition.biomeId);
     if (!b || !b.vd) return;
     const cv = document.getElementById("biome-scene-canvas");
-    if (b.void) vdGlitch(cv, t, !!state.expedition.sub);
+    if (b.void || b.tc) vdGlitch(cv, t, !!state.expedition.sub);
   } catch (e) {}
 };
 const _vdSplash = drawBiomeSplashes;
@@ -102359,7 +102386,10 @@ drawBiomeSplashes = function (t) {
           x.imageSmoothingEnabled = false;
           x.drawImage(vdSkySplash(cv.width), 0, 30, cv.width, 170, 0, 0, cv.width, 140);
           if (b && b.tc) {
-            vdCorruptFx(x, cv.width, 140, t);
+            // carte : quelques failles du Néant dans le ciel doré
+            vdRift(x, cv.width * 0.22, 26, 46, -0.2, 4, t, 3);
+            vdRift(x, cv.width * 0.7, 18, 34, 0.25, 3, t, 9);
+            vdGlitch(cv, t + cv.width * 0.01, false);
             return;
           }
           for (let i = 0; i < 10; i++) {
@@ -102373,6 +102403,29 @@ drawBiomeSplashes = function (t) {
 };
 
 /* Les Tours Dorées : décor céleste blanc et or (au-dessus des nuages, près du Sanctuaire) */
+// une tour de marbre blanc à flèche d'or (fonction à part : le Néant peut la ronger, comme les arbres de la forêt)
+let skyTower = function (ctx, px, top, key, w, i) {
+  ctx.fillStyle = "#f8f4ea";
+  ctx.fillRect(px - w / 2, top, w, 125 - top);
+  ctx.fillStyle = "#e4dcc6";
+  ctx.fillRect(px + w / 2 - 3, top, 3, 125 - top);
+  ctx.fillStyle = "#e0b43c";
+  ctx.beginPath();
+  ctx.moveTo(px - w / 2 - 2, top);
+  ctx.lineTo(px, top - 26 - (i % 2) * 8);
+  ctx.lineTo(px + w / 2 + 2, top);
+  ctx.fill();
+  ctx.fillStyle = "#fde68a";
+  ctx.fillRect(px - 1, top - 30 - (i % 2) * 8, 2, 5);
+  for (let y = top + 10; y < 118; y += 14) {
+    ctx.fillStyle = "#d4a52a";
+    ctx.fillRect(px - 2, y, 4, 6);
+    ctx.fillStyle = "rgba(255,240,180,.9)";
+    ctx.fillRect(px - 1, y + 1, 2, 3);
+  }
+  ctx.fillStyle = "#e0b43c";
+  ctx.fillRect(px - w / 2, top + 3, w, 2);
+};
 function drawSkyGoldScene(ctx, W, t, walk) {
   const H = 210,
     rnd = i => {
@@ -102405,6 +102458,7 @@ function drawSkyGoldScene(ctx, W, t, walk) {
     ctx.fill();
   }
   ctx.restore();
+  if (typeof vdRiftLayer === "function") vdRiftLayer(ctx, W, t, walk, "sky"); // failles du Néant (Tours Corrompues)
   const tile = (sp, w, f) => {
     const o = (walk * sp) % w;
     for (let x = -w; x < W + w; x += w) f(x - o);
@@ -102438,26 +102492,8 @@ function drawSkyGoldScene(ctx, W, t, walk) {
     ].forEach(([dx, top, w], i) => {
       const px = x + dx;
       cloud(px, 120, 34, "#fffaf0");
-      ctx.fillStyle = "#f8f4ea";
-      ctx.fillRect(px - w / 2, top, w, 125 - top);
-      ctx.fillStyle = "#e4dcc6";
-      ctx.fillRect(px + w / 2 - 3, top, 3, 125 - top);
-      ctx.fillStyle = "#e0b43c";
-      ctx.beginPath();
-      ctx.moveTo(px - w / 2 - 2, top);
-      ctx.lineTo(px, top - 26 - (i % 2) * 8);
-      ctx.lineTo(px + w / 2 + 2, top);
-      ctx.fill();
-      ctx.fillStyle = "#fde68a";
-      ctx.fillRect(px - 1, top - 30 - (i % 2) * 8, 2, 5);
-      for (let y = top + 10; y < 118; y += 14) {
-        ctx.fillStyle = "#d4a52a";
-        ctx.fillRect(px - 2, y, 4, 6);
-        ctx.fillStyle = "rgba(255,240,180,.9)";
-        ctx.fillRect(px - 1, y + 1, 2, 3);
-      }
-      ctx.fillStyle = "#e0b43c";
-      ctx.fillRect(px - w / 2, top + 3, w, 2);
+      // 4e paramètre : clé de la désintégration du Néant (Tours Corrompues) — 3 tours sur 5 se font ronger
+      skyTower(ctx, px, top, 125 - top + (i + 1), w, i);
     });
   });
   // nuages moyens
@@ -102766,7 +102802,7 @@ const _vdRiftOC = document.createElement("canvas");
 function vdRiftLayer(ctx, W, t, walk, kind) {
   try {
     const b = vdBiome(state.expedition.biomeId);
-    if (!b || !b.void || !state.expedition.active) return;
+    if (!b || !(b.void || b.tc) || !state.expedition.active) return;
     if (PERF >= 2) t = 1.7;
     const oc = _vdRiftOC;
     if (oc.width !== Math.ceil(W / 2)) {
@@ -102842,7 +102878,7 @@ const _vdDisOC = document.createElement("canvas"),
   _vdMask = {};
 function vdDisActive() {
   const b = vdBiome(state.expedition.biomeId);
-  return !!(b && b.void && state.expedition.active && !state.expedition.sub);
+  return !!(b && (b.void || b.tc) && state.expedition.active && !state.expedition.sub);
 }
 function vdDisWrap(orig, box) {
   return function (ctx, x, y, h) {
@@ -102923,6 +102959,7 @@ try {
     return [x - hw, base - h - r * 1.35 - 2, hw * 2, h + r * 1.35 + 4];
   }); // chênes de la forêt
   forestMark = vdDisWrap(forestMark, (c, x, base) => [x - 34, base - 58, 68, 60]); // pierre runique, arche, tronc
+  skyTower = vdDisWrap(skyTower, (c, px, top, key, w, i) => [px - w / 2 - 3, top - 40 - (i % 2) * 8, w + 6, 125 - top + 44 + (i % 2) * 8]); // tours des Tours Corrompues
   swampDeadTree = vdDisWrap(swampDeadTree, (c, x, y, h, col, w) => [
     x - w * 1.8 - h * 0.45,
     y - h * 1.25,
@@ -108563,7 +108600,6 @@ try {
     const ic0 = b.icone;
     Object.defineProperty(b, "icone", { get: () => (vdTcOn() ? "🌑" : ic0), set: () => {}, configurable: true });
     Object.defineProperty(b, "nom", { get: () => (vdTcOn() ? "Les Tours Corrompues" : nom0), set: () => {}, configurable: true });
-    Object.defineProperty(b, "theme", { get: () => (vdTcOn() ? "skyvoid" : th0), set: () => {}, configurable: true });
     Object.defineProperty(b, "boss", { get: () => (vdTcOn() ? "boss_echo" : "boss_soeurs"), set: () => {}, configurable: true });
     Object.defineProperty(d, "boss", { get: () => (vdTcOn() ? "boss_echo" : "boss_soeurs"), set: () => {}, configurable: true });
     Object.defineProperty(d, "nom", { get: () => (vdTcOn() ? "Corrompu — Tours du Néant" : "Refuge des Déesses"), set: () => {}, configurable: true });
@@ -111451,6 +111487,10 @@ function noelPopCss() {
 /* ---------- ouverture / fermeture de l'événement ---------- */
 function noelTick() {
   if (!state || !state.hero) return;
+  // tant que l'heure du serveur n'est pas connue (démarrage, réseau lent, hors ligne), on ne décide RIEN :
+  // avant, l'événement passait pour « fini » et tous les Flocons fondaient.
+  const now = noelNow();
+  if (!now && !window.__noelForce) return;
   const on = noelActive() || !!window.__noelForce;
   const nav = document.querySelector('[data-nav="noel"]');
   if (nav) nav.style.display = on ? "" : "none";
@@ -111459,7 +111499,10 @@ function noelTick() {
     return;
   }
   // fin de l'événement : les Flocons fondent, la boutique ferme ; les achats restent
-  if ((state.ressources[NOEL.monnaie] || 0) > 0) {
+  // (seulement APRÈS la fin, le 3 janvier : jamais avant l'ouverture ni sur une heure inconnue)
+  const pn = noelParis(now);
+  const apresFin = pn.m === NOEL.fin[0] ? pn.j > NOEL.fin[1] : pn.m > NOEL.fin[0] && pn.m < NOEL.debut[0];
+  if (apresFin && (state.ressources[NOEL.monnaie] || 0) > 0) {
     delete state.ressources[NOEL.monnaie];
     showToast("❄️ Le Village de Noël a fermé : tes Flocons ont fondu. Tes achats restent à toi pour toujours !");
     saveGame();
