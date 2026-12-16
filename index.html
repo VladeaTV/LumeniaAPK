@@ -73158,10 +73158,9 @@ function coopLoadPeerJS() {
     if (window.Peer) return res(true);
     if (coopQS.get("mp") === "local") return rej(new Error("local"));
     // 2 CDN en secours l'un de l'autre (un seul échec ne doit pas condamner la session)
-    const srcs = [
-      "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js",
-      "https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js",
-    ];
+    const srcs = /discordsays\.com$/.test(location.hostname)
+      ? ["/.proxy/jsdelivr/npm/peerjs@1.5.4/dist/peerjs.min.js"] // dans Discord : passe par le proxy de l'Activité
+      : ["https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js", "https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"];
     const tryLoad = i => {
       if (i >= srcs.length) return rej(new Error("load"));
       const s = document.createElement("script");
@@ -77432,6 +77431,7 @@ const SUP_FIRST = 7200, // 2 h de jeu
 function lumOpenLink(k) {
   const u = LUM_LINKS[k];
   if (!u) return;
+  if (typeof DSC !== "undefined" && DSC) return dscOpenLink(u); // dans Discord : lien ouvert par Discord
   try {
     window.open(u, "_blank", "noopener");
   } catch (e) {
@@ -79216,7 +79216,7 @@ function alertInstall(txt) {
   document.body.appendChild(m);
 }
 // Service worker (hors-ligne) + détection des nouvelles versions
-if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !/discordsays\.com$/.test(location.hostname)) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   });
@@ -97891,6 +97891,104 @@ window.addEventListener("DOMContentLoaded", () => {
   }, 30000);
 });
 
+
+/* ===== LUMENIA dans Discord (Activité) =====
+   Le jeu détecte qu'il tourne dans Discord (adresse *.discordsays.com ou paramètre frame_id),
+   fait la poignée de main avec Discord, recharge les polices par le proxy de l'Activité
+   et ouvre les liens externes via Discord. Hors de Discord, rien ne change. */
+const DISCORD_APP_ID = "1582791154813112532";
+const DSC = (() => {
+  try {
+    return /(^|\.)discordsays\.com$/.test(location.hostname) || new URLSearchParams(location.search).has("frame_id");
+  } catch (e) {
+    return false;
+  }
+})();
+const dsc = { ready: false, n: 0, pend: {}, src: null, origin: "*", user: null };
+function dscSend(op, payload) {
+  try {
+    dsc.src.postMessage([op, payload], dsc.origin);
+  } catch (e) {
+    try {
+      dsc.src.postMessage([op, payload], "*");
+    } catch (e2) {}
+  }
+}
+function dscCmd(cmd, args) {
+  return new Promise((res, rej) => {
+    if (!DSC) return rej(new Error("hors Discord"));
+    const nonce = "lum-" + ++dsc.n + "-" + Math.random().toString(36).slice(2, 9);
+    dsc.pend[nonce] = { res, rej };
+    dscSend(1, { cmd, args: args || {}, nonce });
+    setTimeout(() => {
+      if (dsc.pend[nonce]) {
+        delete dsc.pend[nonce];
+        rej(new Error("délai dépassé : " + cmd));
+      }
+    }, 15000);
+  });
+}
+function dscOpenLink(url) {
+  dscCmd("OPEN_EXTERNAL_LINK", { url }).catch(() => {
+    try {
+      window.open(url, "_blank", "noopener");
+    } catch (e) {}
+  });
+}
+if (DSC) {
+  document.documentElement.classList.add("in-discord");
+  dsc.src = window.parent.opener || window.parent;
+  dsc.origin = document.referrer || "*";
+  window.addEventListener("message", ev => {
+    const d = ev.data;
+    if (!Array.isArray(d) || d.length < 2) return;
+    const op = d[0],
+      p = d[1] || {};
+    if (op === 1) {
+      if (p.cmd === "DISPATCH" && p.evt === "READY") {
+        dsc.ready = true;
+        dsc.user = (p.data && p.data.user) || null;
+        console.log("[Discord] Activité prête");
+        return;
+      }
+      if (p.nonce && dsc.pend[p.nonce]) {
+        const pr = dsc.pend[p.nonce];
+        delete dsc.pend[p.nonce];
+        if (p.evt === "ERROR") pr.rej(p.data);
+        else pr.res(p.data);
+      }
+    }
+  });
+  const q = new URLSearchParams(location.search);
+  dscSend(0, { v: 1, encoding: "json", client_id: DISCORD_APP_ID, frame_id: q.get("frame_id") || "" });
+  // polices Google : passent par les adresses déclarées dans le portail (/gfonts et /gstatic)
+  try {
+    document.querySelectorAll('link[href*="fonts.googleapis.com"]').forEach(l => {
+      const href = l.getAttribute("href");
+      if (!/css2?\?/.test(href)) return;
+      fetch(href.replace("https://fonts.googleapis.com", "/.proxy/gfonts"))
+        .then(r => (r.ok ? r.text() : ""))
+        .then(css => {
+          if (!css) return;
+          const st = document.createElement("style");
+          st.textContent = css.split("https://fonts.gstatic.com").join("/.proxy/gstatic");
+          document.head.appendChild(st);
+        })
+        .catch(() => {});
+    });
+  } catch (e) {}
+  // liens externes (Ko-fi, Discord, Instagram…) : ouverts par Discord
+  document.addEventListener(
+    "click",
+    e => {
+      const a = e.target.closest && e.target.closest("a[href^='http']");
+      if (!a) return;
+      e.preventDefault();
+      dscOpenLink(a.href);
+    },
+    true
+  );
+}
 
 </script>
   <script>
