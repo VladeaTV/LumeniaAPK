@@ -9648,7 +9648,7 @@ try {
                 <span id="tb-hero-lvl" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 tabular-nums">
                   Combat Niv. 1
                 </span>
-                <span id="tb-online" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 tabular-nums" title="Joueurs connectés à LUMENIA en ce moment"></span>
+                <span id="tb-online" role="button" tabindex="0" class="hidden cursor-pointer hover:brightness-125 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 tabular-nums" aria-label="Voir les joueurs connectés"></span>
                 <span id="tb-injury-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/60 tabular-nums">
                   🩸 Blessure Grave (05:00)
                 </span>
@@ -98196,7 +98196,19 @@ function enLigneAffiche() {
 async function enLignePing() {
   if (!lbReady() || !navigator.onLine) return;
   try {
-    const d = await lbFetch("/enligne", { method: "POST", body: JSON.stringify({ uid: lbSt().uid }) });
+    const L = lbSt(),
+      h = state.started && state.hero ? state.hero : null;
+    const d = await lbFetch("/enligne", {
+      method: "POST",
+      body: JSON.stringify({
+        uid: L.uid,
+        discret: !L.on || !h,
+        name: h ? h.nom : null,
+        classe: h ? h.classe : null,
+        voie: h ? h.voie || null : null,
+        niveau: h ? h.niveau : null,
+      }),
+    });
     _enLigne = Number(d.enLigne) || 0;
   } catch (e) {
     _enLigne = null;
@@ -98210,6 +98222,116 @@ async function enLignePing() {
 @keyframes enlP{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 6px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
 html.th-parch #tb-online{background:rgba(20,60,30,.35);border-color:rgba(74,222,128,.45);color:#86efac}`;
   document.head.appendChild(st);
+})();
+// fenêtre « joueurs connectés » au clic sur la pastille
+let _enlPop = null;
+function enLigneFermer() {
+  if (_enlPop) _enlPop.remove();
+  _enlPop = null;
+  document.removeEventListener("pointerdown", enLigneDehors, true);
+  document.removeEventListener("keydown", enLigneEsc, true);
+}
+function enLigneDehors(e) {
+  const pill = document.getElementById("tb-online");
+  if (_enlPop && !_enlPop.contains(e.target) && !(pill && pill.contains(e.target))) enLigneFermer();
+}
+function enLigneEsc(e) {
+  if (e.key === "Escape") enLigneFermer();
+}
+function enLigneRendu(d, err) {
+  if (!_enlPop) return;
+  const body = _enlPop.querySelector(".enl-body");
+  if (err) {
+    body.innerHTML = `<div class="enl-vide">📡 ${safeText(err)}</div>`;
+    return;
+  }
+  if (!d) {
+    body.innerHTML = `<div class="enl-vide">Chargement…</div>`;
+    return;
+  }
+  const moi = state.hero ? state.hero.nom : null;
+  const rows = (d.joueurs || [])
+    .map(r => {
+      const c = LB_CLS[r.classe] || [r.classe || "?", "#cbd5e1"],
+        voie = r.classe === "rodeur" && r.voie ? (r.voie === "assassin" ? " · Assassin" : " · Archer") : "";
+      return `<div class="enl-row"><span class="enl-dot"></span><div class="min-w-0 flex-1"><div class="enl-nm">${safeText(r.name)}${
+        moi && r.name === moi ? ' <span class="enl-toi">(toi)</span>' : ""
+      }</div><div class="enl-sub"><b style="color:${c[1]}">${c[0]}${voie}</b></div></div><div class="enl-lv">Niv. ${r.niveau || "?"}</div></div>`;
+    })
+    .join("");
+  _enlPop.querySelector(".enl-n").textContent = Math.max(1, d.enLigne || 0).toLocaleString("fr-FR");
+  body.innerHTML =
+    (rows || `<div class="enl-vide">Aucun héros visible pour l'instant.</div>`) +
+    (d.discrets ? `<div class="enl-disc">+ ${d.discrets} héros discret${d.discrets > 1 ? "s" : ""}</div>` : "");
+}
+async function enLigneOuvrir() {
+  if (_enlPop) return enLigneFermer();
+  RetroAudio.cursor();
+  const pill = document.getElementById("tb-online");
+  const p = document.createElement("div");
+  p.className = "enl-pop";
+  p.innerHTML = `<div class="enl-hd"><div><div class="enl-t">Joueurs connectés</div><div class="enl-s"><span class="enl-dot"></span><b class="enl-n">${
+    _enLigne || "…"
+  }</b> en ligne maintenant</div></div><button type="button" class="enl-x ui-btn" aria-label="Fermer">✕</button></div><div class="enl-body"></div>
+  <div class="enl-ft">Les héros sortis du classement apparaissent comme « discrets ».</div>`;
+  document.body.appendChild(p);
+  _enlPop = p;
+  if (pill && window.innerWidth > 640) {
+    const r = pill.getBoundingClientRect();
+    p.style.left = Math.min(window.innerWidth - 330, Math.max(8, r.left)) + "px";
+    p.style.top = r.bottom + 8 + "px";
+  } else p.classList.add("mob");
+  p.querySelector(".enl-x").onclick = enLigneFermer;
+  setTimeout(() => {
+    document.addEventListener("pointerdown", enLigneDehors, true);
+    document.addEventListener("keydown", enLigneEsc, true);
+  }, 0);
+  enLigneRendu(null);
+  try {
+    const d = await lbFetch("/enligne?liste=1");
+    _enLigne = Number(d.enLigne) || 0;
+    enLigneAffiche();
+    enLigneRendu(d);
+  } catch (e) {
+    enLigneRendu(null, "Impossible de joindre le service. Réessaie dans un instant.");
+  }
+}
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `.enl-pop{position:fixed;z-index:9000;width:320px;max-height:min(70vh,520px);display:flex;flex-direction:column;border-radius:14px;background:#0b1430;border:2px solid #26345f;box-shadow:0 18px 50px rgba(0,0,0,.6);overflow:hidden;animation:enlIn .14s ease-out}
+.enl-pop.mob{left:10px;right:10px;width:auto;top:70px}
+@keyframes enlIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.enl-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 14px;border-bottom:1px solid #26345f;background:linear-gradient(135deg,rgba(20,83,45,.35),rgba(2,6,23,0))}
+.enl-t{font-weight:800;color:#fff;font-size:14px}
+.enl-s{display:flex;align-items:center;gap:6px;font-size:12px;color:#86efac;margin-top:2px}
+.enl-s b{font-variant-numeric:tabular-nums}
+.enl-x{width:28px;height:28px;border-radius:8px;background:#16224a;border:2px solid #26345f;color:#c7d2fe;font-size:12px;font-weight:800}
+.enl-body{overflow:auto;padding:8px;display:flex;flex-direction:column;gap:4px}
+.enl-row{display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:9px;background:rgba(10,17,38,.6);border:1px solid rgba(38,52,95,.6)}
+.enl-nm{font-weight:700;color:#fff;font-size:13px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.enl-toi{font-size:10px;color:#fcd34d}
+.enl-sub{font-size:11px;margin-top:1px}
+.enl-lv{font:800 12px Rubik,system-ui;color:#fde68a;white-space:nowrap}
+.enl-vide{padding:18px 10px;text-align:center;font-size:13px;color:#94a3b8}
+.enl-disc{padding:6px 10px;text-align:center;font-size:12px;color:#94a3b8;font-style:italic}
+.enl-ft{padding:8px 14px;font-size:10.5px;color:#64748b;border-top:1px solid #1e2a50}
+html.th-parch .enl-pop{background:#2a1c10;border-color:#7a5228}
+html.th-parch .enl-hd{border-color:#5c3c22;background:linear-gradient(135deg,rgba(40,90,40,.35),rgba(29,19,11,0))}
+html.th-parch .enl-x{background:#1d130b;border-color:#5c3c22;color:#eadcc2}
+html.th-parch .enl-row{background:rgba(29,19,11,.6);border-color:#5c3c22}
+html.th-parch .enl-ft{border-color:#5c3c22;color:#a08060}
+html.th-parch .enl-disc,html.th-parch .enl-vide{color:#c9a464}`;
+  document.head.appendChild(st);
+  const pill = document.getElementById("tb-online");
+  if (pill) {
+    pill.addEventListener("click", enLigneOuvrir);
+    pill.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        enLigneOuvrir();
+      }
+    });
+  }
 })();
 setTimeout(enLignePing, 5000);
 setInterval(enLignePing, 3 * 60 * 1000);
