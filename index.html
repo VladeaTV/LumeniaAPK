@@ -37571,7 +37571,7 @@ const PANTS_COLORS = ["#334155", "#1e293b", "#4a3f2e", "#78350f", "#1e1b4b", "#1
 const EYE_COLORS = ["#0f172a", "#1d4ed8", "#15803d", "#b45309", "#7f1d1d", "#a855f7", "#14b8a6"];
 
 // codes cadeaux (le code n'est pas stocké en clair, seulement son empreinte)
-const GIFT_CODES = { 1788267979: "pionnier", 735046340: "pionnier", 3378441200: "pionnier", 3118273198: "noel26", 384298772: "neige26", 1029814029: "pardon26" };
+const GIFT_CODES = { 1788267979: "pionnier", 735046340: "pionnier", 3378441200: "pionnier", 3118273198: "noel26", 384298772: "neige26", 1029814029: "pardon26", 2938790442: "avalanche26" };
 // codes à récompense unique (une fois par personnage), avec date limite à l'heure du serveur (Paris)
 const GIFT_REWARDS = {
   // PARDONFLOCONS : compensation des Flocons qui fondaient (100 Flocons, 20 Géodes, 10 000 Éclats de Forge)
@@ -37589,6 +37589,24 @@ const GIFT_REWARDS = {
         state.ressources.geode = (state.ressources.geode || 0) + 20;
         state.ressources.eclat_forge = (state.ressources.eclat_forge || 0) + 10000;
         out.push("20 🪨 Géodes", "10 000 🔸 Éclats de Forge");
+      } finally {
+        window.__bagBypass = 0;
+      }
+      return out;
+    },
+  },
+  // AVALANCHE : 500 Flocons enchantés (pendant le Village de Noël)
+  avalanche26: {
+    fin: Date.UTC(2027, 0, 3, 23, 0, 0), // 4 janvier 2027, minuit à Paris
+    txt: "Avalanche de Flocons",
+    give() {
+      const out = [];
+      window.__bagBypass = 1;
+      try {
+        if (typeof noelActive === "function" && noelActive()) {
+          state.ressources.flocon_noel = (state.ressources.flocon_noel || 0) + 500;
+          out.push("500 ❄️ Flocons enchantés");
+        }
       } finally {
         window.__bagBypass = 0;
       }
@@ -67994,7 +68012,8 @@ function completeExpedition() {
 /* 12b. VENTE AUTOMATIQUE, INFOS FORGE & TUTORIEL */
 function sellableResIds() {
   return Object.keys(UNIVERS_CONFIG.ressources).filter(
-    id => UNIVERS_CONFIG.ressources[id].cat !== "Consommables" && id !== "eclat_forge"
+    // les monnaies d'événement (Flocons enchantés…) ne se vendent jamais : elles valent 0 or et la vente auto les détruisait
+    id => UNIVERS_CONFIG.ressources[id].cat !== "Consommables" && UNIVERS_CONFIG.ressources[id].cat !== "Événement" && id !== "eclat_forge" && id !== "flocon_noel"
   );
 }
 function getAutoRule(resId) {
