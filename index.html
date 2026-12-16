@@ -9648,6 +9648,7 @@ try {
                 <span id="tb-hero-lvl" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 tabular-nums">
                   Combat Niv. 1
                 </span>
+                <span id="tb-online" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 tabular-nums" title="Joueurs connectés à LUMENIA en ce moment"></span>
                 <span id="tb-injury-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/60 tabular-nums">
                   🩸 Blessure Grave (05:00)
                 </span>
@@ -98038,7 +98039,7 @@ async function lbSubmit(force) {
   if (!L.on || !lbReady() || _lbBusy || !state.started || !state.hero || !navigator.onLine) return;
   const bp = heroBP(true),
     now = Date.now();
-  if (!force && (now - (L.sent || 0) < 10 * 60 * 1000 || bp <= (L.best || 0))) return;
+  if (!force && (now - (L.sent || 0) < 60 * 1000 || bp <= (L.best || 0))) return;
   _lbBusy = true;
   try {
     const h = state.hero;
@@ -98058,17 +98059,22 @@ setInterval(() => {
   try {
     lbSubmit(false);
   } catch (e) {}
+  // actualisation automatique de la liste quand le menu Classement est ouvert
+  try {
+    const v = document.getElementById("view-classement");
+    if (v && v.offsetParent !== null && !_lbLoading && !document.hidden) lbLoad(true);
+  } catch (e) {}
 }, 60 * 1000);
 
 let _lbData = null,
   _lbErr = null,
   _lbLoading = false,
   _lbAt = 0;
-async function lbLoad() {
+async function lbLoad(silent) {
   const L = lbSt();
   _lbLoading = true;
   _lbErr = null;
-  renderClassementView();
+  if (!silent) renderClassementView();
   try {
     if (!lbReady()) throw new Error("Le classement n'est pas encore branché.");
     await lbSubmit(true).catch(() => {});
@@ -98174,6 +98180,39 @@ function renderClassementView() {
     showToast(L.on ? "🏆 Tu apparais dans le classement." : "🏆 Tu n'envoies plus ton BP au classement.");
   };
 }
+
+
+/* =====================================================================
+   COMPTEUR DE JOUEURS EN LIGNE (même service que le classement)
+   ===================================================================== */
+let _enLigne = null;
+function enLigneAffiche() {
+  const el = document.getElementById("tb-online");
+  if (!el) return;
+  if (_enLigne == null) return el.classList.add("hidden");
+  el.innerHTML = '<span class="enl-dot"></span>' + Math.max(1, _enLigne).toLocaleString("fr-FR") + " en ligne";
+  el.classList.remove("hidden");
+}
+async function enLignePing() {
+  if (!lbReady() || !navigator.onLine) return;
+  try {
+    const d = await lbFetch("/enligne", { method: "POST", body: JSON.stringify({ uid: lbSt().uid }) });
+    _enLigne = Number(d.enLigne) || 0;
+  } catch (e) {
+    _enLigne = null;
+  }
+  enLigneAffiche();
+}
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `#tb-online{display:inline-flex;align-items:center;gap:5px}#tb-online.hidden{display:none}
+.enl-dot{width:7px;height:7px;border-radius:999px;background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.7);animation:enlP 2s infinite}
+@keyframes enlP{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 6px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+html.th-parch #tb-online{background:rgba(20,60,30,.35);border-color:rgba(74,222,128,.45);color:#86efac}`;
+  document.head.appendChild(st);
+})();
+setTimeout(enLignePing, 5000);
+setInterval(enLignePing, 3 * 60 * 1000);
 
 </script>
   <script>
