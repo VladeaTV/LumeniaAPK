@@ -79277,6 +79277,13 @@ function renderTitleMenu() {
   });
   items.push({ k: "intro", t: "PROLOGUE", s: "Revoir la cinématique d'introduction" });
   items.push({ k: "import", t: "IMPORTER", s: "Charger un fichier .json" });
+  {
+    let co = false;
+    try {
+      co = clConnecte();
+    } catch (e) {}
+    items.push({ k: "cloud", t: "SAUVEGARDE EN LIGNE", s: co ? "Connecté · tes parties sont synchronisées" : "Retrouve ta partie sur tous tes appareils" });
+  }
   items.push({ k: "patch", t: "NOUVEAUTÉS", s: "Notes de mise à jour" });
   if (pwaCanOffer())
     items.push({ k: "install", t: "INSTALLER L'APPLI", s: "Jouer en plein écran, même hors ligne" });
@@ -79302,6 +79309,7 @@ function renderTitleMenu() {
           showScreen("title");
         });
       else if (k === "install") pwaInstall();
+      else if (k === "cloud") clOuvrir();
       else if (k === "import") {
         const im = document.createElement("button");
         im.setAttribute("data-io-import", "1");
@@ -98335,6 +98343,611 @@ html.th-parch .enl-disc,html.th-parch .enl-vide{color:#c9a464}`;
 })();
 setTimeout(enLignePing, 5000);
 setInterval(enLignePing, 3 * 60 * 1000);
+
+
+/* =====================================================================
+   COMPTE & SAUVEGARDE EN LIGNE (Cloudflare Worker)
+   - Connexion avec Discord ou avec un code de récupération
+   - Les 3 emplacements sont synchronisés automatiquement
+   - En cas de désaccord entre deux appareils, le joueur choisit ;
+     la partie non choisie est gardée en copie de secours (↩️ Annuler)
+   ===================================================================== */
+const CLOUD_KEY = "lumenia_cloud";
+const CLOUD_REDIRECTS = ["https://vladeatv.github.io/LumeniaAPK/", "https://vladeatv.github.io/LumeniaAPK/index.html"];
+let _cl = null,
+  _clBusy = false,
+  _clErr = null,
+  _clConflits = [],
+  _clMoi = null,
+  _clView = "main",
+  _clMsg = null,
+  _clVoirCode = false,
+  _clDecoSure = false;
+function clSt() {
+  if (_cl) return _cl;
+  try {
+    _cl = JSON.parse(localStorage.getItem(CLOUD_KEY) || "null");
+  } catch (e) {}
+  if (!_cl || typeof _cl !== "object") _cl = {};
+  if (!_cl.slots) _cl.slots = {};
+  return _cl;
+}
+function clSave() {
+  try {
+    localStorage.setItem(CLOUD_KEY, JSON.stringify(clSt()));
+  } catch (e) {}
+}
+const clConnecte = () => !!clSt().token;
+function clHash(s) {
+  let h1 = 0xdeadbeef,
+    h2 = 0x41c6ce57;
+  for (let i = 0, ch; i < s.length; i++) {
+    ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+function clAppareil() {
+  if (typeof DSC !== "undefined" && DSC) return "Discord";
+  return /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? "Mobile" : "Navigateur";
+}
+async function clFetch(path, opt) {
+  const S = clSt(),
+    h = { "Content-Type": "application/json" };
+  if (S.token) h.Authorization = "Bearer " + S.token;
+  const r = await fetch(lbBase() + path, Object.assign({}, opt || {}, { headers: h }));
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && S.token) {
+    S.token = null;
+    clSave();
+  }
+  if (!r.ok) {
+    const e = new Error(d.error || "erreur " + r.status);
+    e.status = r.status;
+    e.data = d;
+    throw e;
+  }
+  return d;
+}
+function clLocal(n) {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(slotKey(n));
+  } catch (e) {}
+  const p = raw ? readSlot(n) : null;
+  return p ? { raw, p, at: p.savedAt || 0 } : null;
+}
+function clMeta(p) {
+  const h = p.hero || {};
+  return { nom: h.nom || "Héros", classe: h.classe, niveau: h.niveau || 1, savedAt: p.savedAt || Date.now(), appareil: clAppareil() };
+}
+// envoi d'un emplacement ; force = écraser la version en ligne
+async function clPush(n, force, keepalive) {
+  const L = clLocal(n),
+    S = clSt();
+  if (!L || !S.token) return false;
+  const st = S.slots[n] || {};
+  const body = JSON.stringify({ slot: n, data: L.raw, meta: clMeta(L.p), base: st.base || 0, force: !!force });
+  try {
+    const d = await clFetch("/compte/sauver", { method: "POST", body, keepalive: !!keepalive && body.length < 60000 });
+    S.slots[n] = { base: d.updated, at: L.at, hash: clHash(L.raw) };
+    S.last = Date.now();
+    clSave();
+    return true;
+  } catch (e) {
+    if (e.status === 409) {
+      // quelqu'un a sauvegardé ailleurs entre-temps : on relance une synchro complète
+      if (!keepalive) setTimeout(() => clSync(), 50);
+    } else if (e.status !== 429) _clErr = e.message;
+    return false;
+  }
+}
+// écrit une sauvegarde en ligne dans un emplacement local (en gardant l'ancienne en secours)
+async function clPull(n, srv) {
+  const d = await clFetch("/compte/charger?slot=" + n);
+  const old = clLocal(n);
+  if (old)
+    try {
+      SAVE_DB.put(slotKey(n) + "|import", { raw: old.raw, at: Date.now(), nom: old.p.hero.nom || "Héros", niveau: old.p.hero.niveau || 1 });
+    } catch (e) {}
+  const inGame = !document.getElementById("screen-game").classList.contains("hidden");
+  if (inGame && n === currentSlot) window.__ioLock = true;
+  localStorage.setItem(slotKey(n), d.data);
+  const p = readSlot(n);
+  clSt().slots[n] = { base: d.updated, at: (p && p.savedAt) || 0, hash: clHash(d.data) };
+  clSave();
+  return { reload: inGame && n === currentSlot };
+}
+// synchronisation complète des 3 emplacements
+async function clSync(manuel) {
+  if (!clConnecte() || _clBusy || !navigator.onLine || !lbReady()) return;
+  _clBusy = true;
+  _clErr = null;
+  clRefreshUi();
+  let reload = false,
+    recus = 0,
+    envoyes = 0;
+  try {
+    const moi = await clFetch("/compte/moi");
+    _clMoi = moi;
+    const S = clSt();
+    S.discord = moi.discord || null;
+    _clConflits = [];
+    for (const n of [1, 2, 3]) {
+      const L = clLocal(n),
+        R = moi.slots[n] || null,
+        st = S.slots[n];
+      if (!L && !R) continue;
+      if (L && !R) {
+        if (await clPush(n)) envoyes++;
+        continue;
+      }
+      if (!L && R) {
+        const r = await clPull(n, R);
+        reload = reload || r.reload;
+        recus++;
+        continue;
+      }
+      // les deux existent
+      if (st && st.base === R.updated) {
+        if (clHash(L.raw) !== st.hash && (await clPush(n))) envoyes++;
+        continue;
+      }
+      // la version en ligne a changé ailleurs (ou première connexion sur cet appareil)
+      const progresLocal = !st || L.at > (st.at || 0) + 90000;
+      if (!progresLocal) {
+        const r = await clPull(n, R);
+        reload = reload || r.reload;
+        recus++;
+        continue;
+      }
+      // même contenu ? (première connexion avec une partie déjà envoyée)
+      if (!st && R.meta && R.meta.savedAt === L.at) {
+        S.slots[n] = { base: R.updated, at: L.at, hash: clHash(L.raw) };
+        continue;
+      }
+      _clConflits.push({ n, local: clMeta(L.p), localHero: L.p.hero, srv: R });
+    }
+    S.last = Date.now();
+    clSave();
+    if (reload) {
+      showToast("☁️ Partie plus récente trouvée en ligne : chargement…");
+      setTimeout(() => chooseSlot(currentSlot), 900);
+    } else if (recus || envoyes) {
+      const ss = document.getElementById("screen-slots");
+      if (ss && !ss.classList.contains("hidden")) renderSlotScreen();
+      const ts = document.getElementById("screen-title");
+      if (ts && !ts.classList.contains("hidden")) renderTitleMenu();
+      if (manuel || recus) showToast(`☁️ Synchronisé${recus ? " · " + recus + " partie" + (recus > 1 ? "s" : "") + " récupérée" + (recus > 1 ? "s" : "") : ""}`);
+    } else if (manuel) showToast("☁️ Tout est à jour.");
+    if (_clConflits.length) {
+      _clView = "conflit";
+      clOuvrir();
+    }
+  } catch (e) {
+    _clErr = e.status === 401 ? "Connexion expirée : reconnecte-toi." : e instanceof TypeError ? "Impossible de joindre le service." : e.message;
+  } finally {
+    _clBusy = false;
+    clRefreshUi();
+  }
+}
+// choix du joueur en cas de conflit
+async function clResoudre(n, garder) {
+  const c = _clConflits.find(x => x.n === n);
+  if (!c) return;
+  try {
+    if (garder === "local") {
+      await clPush(n, true);
+    } else {
+      const r = await clPull(n, c.srv);
+      if (r.reload) {
+        showToast("☁️ Chargement de la partie en ligne…");
+        setTimeout(() => chooseSlot(currentSlot), 700);
+      }
+    }
+    _clConflits = _clConflits.filter(x => x.n !== n);
+    const ss = document.getElementById("screen-slots");
+    if (ss && !ss.classList.contains("hidden")) renderSlotScreen();
+    if (!_clConflits.length) {
+      _clView = "main";
+      _clMsg = { t: "Parties synchronisées. L'autre version est gardée en copie de secours.", ok: true };
+    }
+  } catch (e) {
+    _clMsg = { t: e.message, ok: false };
+  }
+  clRender();
+}
+
+/* ---------- connexion ---------- */
+async function clConnexionCode(code) {
+  const d = await clFetch("/compte/code", { method: "POST", body: JSON.stringify({ code }) });
+  const S = clSt();
+  S.token = d.token;
+  S.code = d.code;
+  S.slots = {};
+  clSave();
+  await clSync(true);
+}
+async function clCreer() {
+  const d = await clFetch("/compte/creer", { method: "POST", body: "{}" });
+  const S = clSt();
+  S.token = d.token;
+  S.code = d.code;
+  S.slots = {};
+  clSave();
+  _clVoirCode = true;
+  _clView = "code";
+  await clSync(false);
+}
+function dscCmdLong(cmd, args, ms) {
+  return new Promise((res, rej) => {
+    if (!DSC) return rej(new Error("hors Discord"));
+    const nonce = "lum-" + ++dsc.n + "-" + Math.random().toString(36).slice(2, 9);
+    dsc.pend[nonce] = { res, rej };
+    dscSend(1, { cmd, args: args || {}, nonce });
+    setTimeout(() => {
+      if (dsc.pend[nonce]) {
+        delete dsc.pend[nonce];
+        rej(new Error("Discord n'a pas répondu"));
+      }
+    }, ms);
+  });
+}
+async function clDiscord() {
+  const lier = clConnecte();
+  if (typeof DSC !== "undefined" && DSC) {
+    // dans l'Activité Discord : fenêtre d'autorisation native
+    const a = await dscCmdLong("AUTHORIZE", { client_id: DISCORD_APP_ID, response_type: "code", state: "", prompt: "none", scope: ["identify"] }, 120000);
+    if (!a || !a.code) throw new Error("connexion annulée");
+    await clFinDiscord(a.code, null, lier);
+    return;
+  }
+  // dans le navigateur : page de connexion Discord puis retour sur le jeu
+  const redir = location.origin + location.pathname;
+  if (!CLOUD_REDIRECTS.includes(redir)) throw new Error("La connexion Discord marche seulement sur vladeatv.github.io/LumeniaAPK. Utilise le code de récupération ici.");
+  const etat = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try {
+    sessionStorage.setItem("lum_cl_oauth", JSON.stringify({ etat, lier }));
+  } catch (e) {}
+  try {
+    saveGame();
+  } catch (e) {}
+  window.__allowUnload = true;
+  location.href =
+    "https://discord.com/oauth2/authorize?" +
+    new URLSearchParams({ client_id: DISCORD_APP_ID, response_type: "code", redirect_uri: redir, scope: "identify", state: etat, prompt: "none" });
+}
+async function clFinDiscord(code, redirect, lier) {
+  const S = clSt();
+  const d = await clFetch("/compte/discord", { method: "POST", body: JSON.stringify({ code, redirect }) });
+  if (d.token) {
+    S.token = d.token;
+    S.slots = {};
+    if (!lier) S.code = null;
+  }
+  S.discord = d.discord || S.discord;
+  clSave();
+  showToast(d.lie ? "☁️ Compte Discord lié !" : "☁️ Connecté avec Discord : " + (d.discord || ""));
+  await clSync(true);
+}
+// retour de la page de connexion Discord (navigateur)
+(function clRetourOAuth() {
+  try {
+    const q = new URLSearchParams(location.search),
+      code = q.get("code"),
+      etat = q.get("state");
+    if (!code || !etat) return;
+    const att = JSON.parse(sessionStorage.getItem("lum_cl_oauth") || "null");
+    sessionStorage.removeItem("lum_cl_oauth");
+    history.replaceState(null, "", location.pathname + location.hash);
+    if (!att || att.etat !== etat) return;
+    setTimeout(() => {
+      clFinDiscord(code, location.origin + location.pathname, att.lier).catch(e => {
+        _clMsg = { t: e.message, ok: false };
+        clOuvrir();
+      });
+    }, 1200);
+  } catch (e) {}
+})();
+async function clDeconnexion() {
+  try {
+    await clFetch("/compte/deconnexion", { method: "POST", body: "{}" });
+  } catch (e) {}
+  const S = clSt();
+  S.token = null;
+  S.discord = null;
+  S.code = null;
+  S.slots = {};
+  clSave();
+  _clMoi = null;
+  _clConflits = [];
+}
+
+/* ---------- interface ---------- */
+function clCss() {
+  if (document.getElementById("cl-css")) return;
+  const st = document.createElement("style");
+  st.id = "cl-css";
+  st.textContent = `
+#modal-cloud .cl-card{border-radius:12px;padding:12px 14px;background:rgba(10,17,38,.6);border:1px solid #26345f}
+#modal-cloud .cl-big{display:flex;align-items:center;gap:10px;width:100%;padding:11px 14px;border-radius:11px;font-weight:800;font-size:13px;text-align:left;border:2px solid}
+#modal-cloud .cl-dsc{background:#4752c4;border-color:#5865f2;color:#fff}
+#modal-cloud .cl-dsc:hover{background:#5865f2}
+#modal-cloud .cl-alt{background:#16224a;border-color:#26345f;color:#e2e8f0}
+#modal-cloud .cl-alt:hover{background:#1d2c5e}
+#modal-cloud .cl-big small{display:block;font-weight:500;font-size:11px;opacity:.8;margin-top:1px}
+#modal-cloud .cl-ic{width:30px;height:30px;flex:none;border-radius:8px;display:grid;place-items:center;font-size:16px;background:rgba(0,0,0,.25)}
+#modal-cloud .cl-code{font:800 20px Rubik,ui-monospace,monospace;letter-spacing:.08em;color:#fde68a;text-align:center;padding:10px;border-radius:10px;background:#0a1126;border:2px dashed #a16207;user-select:all}
+#modal-cloud .cl-code.flou{filter:blur(7px)}
+#modal-cloud .cl-in{width:100%;padding:9px 12px;border-radius:9px;background:#0a1126;border:2px solid #26345f;color:#fff;font:700 15px Rubik,system-ui;letter-spacing:.08em;text-transform:uppercase}
+#modal-cloud .cl-in::placeholder{text-transform:none;letter-spacing:0;font-weight:500;color:#64748b}
+#modal-cloud .cl-b{padding:7px 11px;border-radius:9px;font-size:12px;font-weight:800;border:2px solid #26345f;background:#16224a;color:#c7d2fe}
+#modal-cloud .cl-b.ok{border-color:#15803d;background:#14532d;color:#bbf7d0}
+#modal-cloud .cl-b.no{border-color:#7f1d1d;background:#450a0a;color:#fecaca}
+#modal-cloud .cl-b:disabled{opacity:.5}
+#modal-cloud .cl-slot{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;background:rgba(2,6,23,.45);border:1px solid rgba(38,52,95,.8)}
+#modal-cloud .cl-msg{padding:8px 12px;border-radius:9px;font-size:12px;font-weight:600}
+#modal-cloud .cl-msg.ok{background:rgba(20,83,45,.5);border:1px solid #15803d;color:#bbf7d0}
+#modal-cloud .cl-msg.ko{background:rgba(69,10,10,.5);border:1px solid #b91c1c;color:#fecaca}
+#modal-cloud .cl-vs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#modal-cloud .cl-pick{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px;border-radius:11px;border:2px solid #26345f;background:#0d1533;color:#e2e8f0;text-align:center}
+#modal-cloud .cl-pick:hover{border-color:#fbbf24;background:#16224a}
+#modal-cloud .cl-pick canvas{width:72px;height:72px;image-rendering:pixelated}
+#modal-cloud .cl-pick .t{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#93c5fd}
+.cl-dot{position:absolute;right:3px;top:3px;width:8px;height:8px;border-radius:9px;border:2px solid #0b1020;background:#64748b}
+.cl-dot.ok{background:#22c55e}.cl-dot.busy{background:#fbbf24}.cl-dot.err{background:#ef4444}
+html.th-parch #modal-cloud .cl-card,html.th-parch #modal-cloud .cl-slot{background:rgba(29,19,11,.55);border-color:#5c3c22}
+html.th-parch #modal-cloud .cl-alt,html.th-parch #modal-cloud .cl-b,html.th-parch #modal-cloud .cl-pick{background:#1d130b;border-color:#5c3c22;color:#eadcc2}
+html.th-parch #modal-cloud .cl-in,html.th-parch #modal-cloud .cl-code{background:#1d130b;border-color:#7a5228}
+html.th-parch #modal-cloud .cl-b.ok{border-color:#15803d;background:#14532d;color:#bbf7d0}
+html.th-parch #modal-cloud .cl-b.no{border-color:#7f1d1d;background:#450a0a;color:#fecaca}
+`;
+  document.head.appendChild(st);
+}
+function clOuvrir() {
+  clCss();
+  let m = document.getElementById("modal-cloud");
+  if (!m) {
+    m = document.createElement("div");
+    m.id = "modal-cloud";
+    m.className = "hidden fixed inset-0 z-[61] bg-black/80 flex items-center justify-center p-4";
+    m.innerHTML = `<div class="melvor-panel max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-3"><h3 class="text-sm font-bold text-amber-400">☁️ Compte &amp; sauvegarde en ligne</h3>
+      <button type="button" data-cl-close class="ui-btn px-3 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-200">✕ Fermer</button></div>
+      <div id="modal-cloud-body" class="space-y-3"></div></div>`;
+    document.body.appendChild(m);
+    m.addEventListener("click", e => {
+      if (e.target === m || e.target.closest("[data-cl-close]")) {
+        if (_clConflits.length && _clView === "conflit") return; // on doit choisir
+        m.classList.add("hidden");
+        _clMsg = null;
+        if (_clView !== "conflit") _clView = "main";
+      }
+    });
+  }
+  m.classList.remove("hidden");
+  clRender();
+}
+function clRefreshUi() {
+  document.querySelectorAll("[data-cl-dot]").forEach(d => {
+    d.className = "cl-dot " + (!clConnecte() ? "" : _clBusy ? "busy" : _clErr || _clConflits.length ? "err" : "ok");
+  });
+  const m = document.getElementById("modal-cloud");
+  if (m && !m.classList.contains("hidden")) clRender();
+}
+function clIlYA(t) {
+  if (!t) return "jamais";
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? "à l'instant" : m < 60 ? "il y a " + m + " min" : m < 1440 ? "il y a " + Math.round(m / 60) + " h" : "il y a " + Math.round(m / 1440) + " j";
+}
+function clRender() {
+  const b = document.getElementById("modal-cloud-body");
+  if (!b) return;
+  const S = clSt(),
+    esc = s => coopEsc(String(s == null ? "" : s)),
+    clsNom = c => (UNIVERS_CONFIG.classes[c] ? UNIVERS_CONFIG.classes[c].nom : "");
+  const cap = t => (t ? String(t).charAt(0).toUpperCase() + String(t).slice(1) : "");
+  const msg = _clMsg ? `<div class="cl-msg ${_clMsg.ok ? "ok" : "ko"}">${esc(cap(_clMsg.t))}</div>` : "";
+  const err = _clErr ? `<div class="cl-msg ko">📡 ${esc(cap(_clErr))}</div>` : "";
+  let h = "";
+  if (_clView === "conflit" && _clConflits.length) {
+    const c = _clConflits[0];
+    const dt = t =>
+      t ? new Date(t).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?";
+    const sm = c.srv.meta || {};
+    h = `<div class="text-xs text-slate-300"><b class="text-amber-300">Emplacement ${c.n}</b> : la partie de cet appareil et celle en ligne sont différentes. <b>Laquelle veux-tu garder ?</b></div>
+      <div class="cl-vs">
+        <button type="button" class="ui-btn cl-pick" data-cl-pick="local"><span class="t">📱 Cet appareil</span><canvas data-cl-cv="local" width="128" height="128"></canvas>
+          <b class="text-sm text-white truncate max-w-full">${esc(c.local.nom)}</b><span class="text-[11px] text-slate-400">${esc(clsNom(c.local.classe))} · Niv. ${c.local.niveau}</span>
+          <span class="text-[10px] text-slate-500">Joué le ${dt(c.local.savedAt)}</span></button>
+        <button type="button" class="ui-btn cl-pick" data-cl-pick="srv"><span class="t">☁️ En ligne${sm.appareil ? " · " + esc(sm.appareil) : ""}</span><canvas data-cl-cv="srv" width="128" height="128"></canvas>
+          <b class="text-sm text-white truncate max-w-full">${esc(sm.nom || "Héros")}</b><span class="text-[11px] text-slate-400">${esc(clsNom(sm.classe))} · Niv. ${sm.niveau || "?"}</span>
+          <span class="text-[10px] text-slate-500">Joué le ${dt(sm.savedAt || c.srv.updated)}</span></button>
+      </div>
+      <div class="text-[11px] text-slate-400">🛟 Rien n'est perdu : l'autre version est gardée en copie de secours sur cet appareil (bouton « ↩️ Annuler l'import » sur l'emplacement).</div>
+      ${_clConflits.length > 1 ? `<div class="text-[11px] text-amber-300">Encore ${_clConflits.length - 1} emplacement(s) à vérifier après celui-ci.</div>` : ""}${msg}`;
+  } else if (!clConnecte()) {
+    if (_clView === "saisie") {
+      h = `<div class="text-xs text-slate-300">Entre ton code de récupération pour retrouver tes parties :</div>
+        <form data-cl-form class="space-y-2"><input data-cl-in class="cl-in" maxlength="20" autocomplete="off" spellcheck="false" placeholder="LUM-XXXX-XXXX-XXXX">
+        <div class="flex gap-2"><button type="button" data-cl-back class="ui-btn cl-b">◀ Retour</button><button type="submit" class="ui-btn cl-b ok flex-1">Se connecter</button></div></form>${msg}${err}`;
+    } else {
+      h = `<div class="text-xs text-slate-300">Retrouve tes parties sur tous tes appareils : <b>navigateur, mobile, PC et Discord</b>. Tout se synchronise tout seul.</div>
+        <button type="button" data-cl-discord class="ui-btn cl-big cl-dsc"><span class="cl-ic">💬</span><span>Se connecter avec Discord<small>Rien à retenir, aucun mot de passe.</small></span></button>
+        <div class="flex items-center gap-2 text-[10px] text-slate-500 uppercase tracking-wider"><span class="flex-1 h-px bg-slate-700"></span>ou sans Discord<span class="flex-1 h-px bg-slate-700"></span></div>
+        <button type="button" data-cl-creer class="ui-btn cl-big cl-alt"><span class="cl-ic">🔑</span><span>Créer un code de récupération<small>Un code secret à garder pour retrouver ta partie.</small></span></button>
+        <button type="button" data-cl-saisie class="ui-btn cl-big cl-alt"><span class="cl-ic">↪️</span><span>J'ai déjà un code<small>Récupère ta partie sur cet appareil.</small></span></button>
+        <div class="text-[11px] text-slate-500">Facultatif : sans compte, ta partie reste sur cet appareil comme avant.</div>${msg}${err}`;
+    }
+  } else {
+    const slots = [1, 2, 3]
+      .map(n => {
+        const L = clLocal(n),
+          R = _clMoi && _clMoi.slots[n],
+          st = S.slots[n];
+        const ok = L && st && clHash(L.raw) === st.hash;
+        const etat = !L && !R ? `<span class="text-slate-500">vide</span>` : ok || (L && st && st.base) ? `<span class="text-emerald-400">✓ en ligne</span>` : `<span class="text-amber-300">⟳ en attente</span>`;
+        const p = L ? L.p.hero : R && R.meta ? R.meta : null;
+        return `<div class="cl-slot"><span class="text-[11px] font-bold text-slate-400 w-14">Empl. ${n}</span><span class="flex-1 min-w-0 text-xs text-white truncate">${
+          p ? esc(p.nom || "Héros") + ` <span class="text-slate-400">niv. ${p.niveau || 1}</span>` : "—"
+        }</span><span class="text-[11px] font-bold">${etat}</span></div>`;
+      })
+      .join("");
+    const codeBloc = S.code
+      ? `<div class="space-y-1.5"><div class="flex items-center justify-between"><span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">🔑 Code de récupération</span>
+          <span class="flex gap-1.5"><button type="button" data-cl-voir class="ui-btn cl-b">${_clVoirCode ? "🙈 Cacher" : "👁 Voir"}</button><button type="button" data-cl-copier class="ui-btn cl-b">📋 Copier</button></span></div>
+          <div class="cl-code ${_clVoirCode ? "" : "flou"}">${esc(S.code)}</div>
+          <div class="text-[11px] text-slate-400">Garde-le secret : il donne accès à tes parties. Fais une capture d'écran.</div></div>`
+      : `<div class="text-[11px] text-slate-400">Pas de code de récupération sur cet appareil. <button type="button" data-cl-ncode class="ui-btn underline text-amber-300">En créer un</button> (l'ancien ne marchera plus).</div>`;
+    const nouveau =
+      _clView === "code"
+        ? `<div class="cl-msg ok">✅ Compte créé ! <b>Note bien ton code</b> : c'est lui qui te permettra de retrouver ta partie sur un autre appareil.</div>`
+        : "";
+    h = `${nouveau}<div class="cl-card space-y-1"><div class="flex items-center justify-between gap-2"><div class="text-sm font-bold text-white">${
+      S.discord ? "💬 " + esc(S.discord) : "🔑 Compte par code"
+    }</div><div class="text-[11px] ${_clBusy ? "text-amber-300" : "text-emerald-400"}">${_clBusy ? "⟳ Synchronisation…" : "✓ Synchronisé " + clIlYA(S.last)}</div></div>
+      <div class="text-[11px] text-slate-400">Tes parties s'envoient toutes seules toutes les minutes et quand tu quittes le jeu.</div></div>
+      <div class="space-y-1.5">${slots}</div>${codeBloc}${msg}${err}
+      <div class="flex flex-wrap gap-2 pt-1"><button type="button" data-cl-sync class="ui-btn cl-b ok" ${_clBusy ? "disabled" : ""}>⟳ Synchroniser</button>
+      ${S.discord ? "" : `<button type="button" data-cl-discord class="ui-btn cl-b" style="border-color:#5865f2;color:#c7d2fe">💬 Lier Discord</button>`}
+      <button type="button" data-cl-deco class="ui-btn cl-b no ml-auto">${_clDecoSure ? "Sûr ? Re-clique" : "Se déconnecter"}</button></div>`;
+  }
+  b.innerHTML = h;
+  // portraits du conflit
+  if (_clView === "conflit" && _clConflits.length) {
+    const c = _clConflits[0];
+    const dessiner = (cv, hero) => {
+      try {
+        const base = createInitialState().hero;
+        drawHero128(cv, { ...base, ...hero, skins: { ...base.skins, ...((hero && hero.skins) || {}) } });
+      } catch (e) {}
+    };
+    dessiner(b.querySelector('[data-cl-cv="local"]'), c.localHero);
+    clFetch("/compte/charger?slot=" + c.n)
+      .then(d => {
+        const p = JSON.parse(d.data);
+        dessiner(b.querySelector('[data-cl-cv="srv"]'), p.hero);
+      })
+      .catch(() => {});
+  }
+  const on = (sel, fn) =>
+    b.querySelectorAll(sel).forEach(
+      el =>
+        (el.onclick = async ev => {
+          ev.preventDefault();
+          RetroAudio.cursor();
+          _clMsg = null;
+          try {
+            await fn(el);
+          } catch (e) {
+            _clMsg = { t: e.message || "Erreur", ok: false };
+          }
+          clRender();
+        })
+    );
+  on("[data-cl-discord]", () => clDiscord());
+  on("[data-cl-creer]", () => clCreer());
+  on("[data-cl-saisie]", () => (_clView = "saisie"));
+  on("[data-cl-back]", () => (_clView = "main"));
+  on("[data-cl-sync]", () => clSync(true));
+  on("[data-cl-voir]", () => (_clVoirCode = !_clVoirCode));
+  on("[data-cl-copier]", () => {
+    try {
+      navigator.clipboard.writeText(clSt().code);
+      showToast("📋 Code copié. Garde-le en lieu sûr !");
+    } catch (e) {
+      _clVoirCode = true;
+    }
+  });
+  on("[data-cl-ncode]", async () => {
+    const d = await clFetch("/compte/nouveau-code", { method: "POST", body: "{}" });
+    clSt().code = d.code;
+    clSave();
+    _clVoirCode = true;
+  });
+  on("[data-cl-deco]", async () => {
+    if (!_clDecoSure) {
+      _clDecoSure = true;
+      _clMsg = { t: "Tes parties restent sur cet appareil et en ligne. Re-clique pour confirmer.", ok: true };
+      setTimeout(() => {
+        _clDecoSure = false;
+        clRender();
+      }, 5000);
+      return;
+    }
+    _clDecoSure = false;
+    await clDeconnexion();
+    _clView = "main";
+  });
+  on("[data-cl-pick]", el => clResoudre(_clConflits[0].n, el.dataset.clPick));
+  const f = b.querySelector("[data-cl-form]");
+  if (f)
+    f.onsubmit = async ev => {
+      ev.preventDefault();
+      _clMsg = null;
+      try {
+        await clConnexionCode(b.querySelector("[data-cl-in]").value);
+        _clView = "main";
+      } catch (e) {
+        _clMsg = { t: e.message, ok: false };
+      }
+      clRender();
+    };
+}
+
+/* ---------- boutons d'accès ---------- */
+(function clBoutons() {
+  const mk = (cls, txt) => {
+    const bt = document.createElement("button");
+    bt.type = "button";
+    bt.className = cls;
+    bt.style.position = "relative";
+    bt.innerHTML = txt + '<span data-cl-dot class="cl-dot"></span>';
+    bt.title = "Compte & sauvegarde en ligne";
+    bt.addEventListener("click", () => {
+      RetroAudio.cursor();
+      clOuvrir();
+    });
+    return bt;
+  };
+  clCss();
+  // écran des emplacements
+  const imp = document.querySelector('#screen-slots [data-io-import="1"]');
+  if (imp) {
+    const wrap = document.createElement("div");
+    wrap.className = "flex gap-2";
+    imp.parentNode.insertBefore(wrap, imp);
+    wrap.appendChild(mk("pre-back ui-btn", "☁️ Compte"));
+    wrap.appendChild(imp);
+  }
+  // barre d'outils du jeu (à côté de 📦)
+  const io = document.getElementById("btn-open-io");
+  if (io) io.parentNode.insertBefore(mk("sb-tool ui-btn", "☁️"), io.nextSibling);
+  clRefreshUi();
+})();
+
+/* ---------- synchro automatique ---------- */
+setTimeout(() => clSync(false), 2500);
+setInterval(() => {
+  if (!clConnecte() || _clBusy || document.hidden) return;
+  const ss = document.getElementById("screen-slots");
+  if (ss && !ss.classList.contains("hidden")) return;
+  const L = clLocal(currentSlot),
+    st = clSt().slots[currentSlot];
+  if (L && (!st || clHash(L.raw) !== st.hash)) clPush(currentSlot).then(clRefreshUi);
+}, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden || !clConnecte()) return;
+  try {
+    saveGame();
+  } catch (e) {}
+  const L = clLocal(currentSlot),
+    st = clSt().slots[currentSlot];
+  if (L && (!st || clHash(L.raw) !== st.hash)) clPush(currentSlot, false, true);
+});
 
 </script>
   <script>
