@@ -97961,12 +97961,33 @@ if (DSC) {
   document.documentElement.classList.add("in-discord");
   dsc.src = window.parent.opener || window.parent;
   dsc.origin = document.referrer || "*";
+  // comme le kit officiel : on n'écoute que Discord (une page tierce ne peut pas se faire passer pour lui)
+  const DSC_ORIGINS = new Set([
+    location.origin,
+    "https://discord.com",
+    "https://discordapp.com",
+    "https://ptb.discord.com",
+    "https://ptb.discordapp.com",
+    "https://canary.discord.com",
+    "https://canary.discordapp.com",
+    "https://staging.discord.co",
+    "http://localhost:3333",
+    "https://pax.discord.com",
+    "null",
+  ]);
   window.addEventListener("message", ev => {
+    if (!DSC_ORIGINS.has(ev.origin)) return;
     const d = ev.data;
     if (!Array.isArray(d) || d.length < 2) return;
     const op = d[0],
       p = d[1] || {};
+    if (op === 2) {
+      dsc.closed = p;
+      console.warn("[Discord] liaison fermée :", p.message || p.code);
+      return;
+    }
     if (op === 1) {
+      if (p.args) return; // notre propre commande (jamais une réponse de Discord)
       if (p.cmd === "DISPATCH" && p.evt === "READY") {
         dsc.ready = true;
         dsc.user = (p.data && p.data.user) || null;
@@ -97982,7 +98003,13 @@ if (DSC) {
     }
   });
   const q = new URLSearchParams(location.search);
-  dscSend(0, { v: 1, encoding: "json", client_id: DISCORD_APP_ID, frame_id: q.get("frame_id") || "" });
+  {
+    // même poignée de main que le kit officiel de Discord (Embedded App SDK 2.5.0)
+    const hs = { v: 1, encoding: "json", client_id: DISCORD_APP_ID, frame_id: q.get("frame_id") || "" };
+    const mv = parseInt(String(q.get("mobile_app_version") || "").split(".")[0], 10) || 0;
+    if (q.get("platform") !== "mobile" || mv >= 250) hs.sdk_version = "2.5.0";
+    dscSend(0, hs);
+  }
   // polices Google : passent par les adresses déclarées dans le portail (/gfonts et /gstatic)
   try {
     document.querySelectorAll('link[href*="fonts.googleapis.com"]').forEach(l => {
@@ -98362,7 +98389,8 @@ let _cl = null,
   _clView = "main",
   _clMsg = null,
   _clVoirCode = false,
-  _clDecoSure = false;
+  _clDecoSure = false,
+  _clPopup = null;
 function clSt() {
   if (_cl) return _cl;
   try {
@@ -98600,7 +98628,20 @@ async function clDiscord() {
   const lier = clConnecte();
   if (typeof DSC !== "undefined" && DSC) {
     // dans l'Activité Discord : fenêtre d'autorisation native
-    const a = await dscCmdLong("AUTHORIZE", { client_id: DISCORD_APP_ID, response_type: "code", state: "", prompt: "none", scope: ["identify"] }, 120000);
+    for (let i = 0; i < 25 && !dsc.ready; i++) await new Promise(r => setTimeout(r, 200));
+    if (!dsc.ready)
+      throw new Error(
+        "La liaison avec Discord n'est pas établie" + (dsc.closed ? " (" + (dsc.closed.message || dsc.closed.code) + ")" : "") + ". Ferme et relance l'Activité."
+      );
+    _clMsg = { t: "⏳ Une fenêtre Discord va s'ouvrir : autorise LUMENIA pour continuer.", ok: true };
+    clRender();
+    let a;
+    try {
+      a = await dscCmdLong("AUTHORIZE", { client_id: DISCORD_APP_ID, response_type: "code", state: "", prompt: "none", scope: ["identify"] }, 60000);
+    } catch (e) {
+      throw new Error("Discord : " + ((e && (e.message || e.code)) || "pas de réponse") + ". Utilise le code de récupération en attendant.");
+    }
+    _clMsg = null;
     if (!a || !a.code) throw new Error("connexion annulée");
     await clFinDiscord(a.code, null, lier);
     return;
@@ -98609,6 +98650,27 @@ async function clDiscord() {
   const redir = location.origin + location.pathname;
   if (!CLOUD_REDIRECTS.includes(redir)) throw new Error("La connexion Discord marche seulement sur vladeatv.github.io/LumeniaAPK. Utilise le code de récupération ici.");
   const etat = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  let dansCadre = false;
+  try {
+    dansCadre = window.top !== window;
+  } catch (e) {
+    dansCadre = true;
+  }
+  if (dansCadre) {
+    // jeu affiché dans un cadre (itch.io…) : Discord refuse de s'ouvrir dedans,
+    // on passe par une petite fenêtre qui renvoie le code au jeu puis se ferme
+    const pe = "p" + etat;
+    _clPopup = { etat: pe, lier };
+    const w = window.open(
+      "https://discord.com/oauth2/authorize?" +
+        new URLSearchParams({ client_id: DISCORD_APP_ID, response_type: "code", redirect_uri: redir, scope: "identify", state: pe, prompt: "none" }),
+      "lumenia_discord",
+      "width=520,height=760"
+    );
+    if (!w) throw new Error("Ton navigateur a bloqué la fenêtre de connexion : autorise les fenêtres pop-up pour ce site.");
+    _clMsg = { t: "⏳ Termine la connexion dans la fenêtre Discord…", ok: true };
+    return;
+  }
   try {
     sessionStorage.setItem("lum_cl_oauth", JSON.stringify({ etat, lier }));
   } catch (e) {}
@@ -98640,6 +98702,16 @@ async function clFinDiscord(code, redirect, lier) {
       code = q.get("code"),
       etat = q.get("state");
     if (!code || !etat) return;
+    if (etat.charAt(0) === "p" && window.opener) {
+      // fenêtre de connexion ouverte depuis un cadre : on renvoie le code au jeu
+      try {
+        window.opener.postMessage({ lumOAuth: { code, etat } }, location.origin);
+      } catch (e) {}
+      document.documentElement.innerHTML =
+        '<body style="background:#0a0e2b;color:#fde68a;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0">Connexion réussie, tu peux fermer cette fenêtre.</body>';
+      setTimeout(() => window.close(), 400);
+      return; // le jeu ne sert pas dans cette fenêtre
+    }
     const att = JSON.parse(sessionStorage.getItem("lum_cl_oauth") || "null");
     sessionStorage.removeItem("lum_cl_oauth");
     history.replaceState(null, "", location.pathname + location.hash);
@@ -98652,6 +98724,17 @@ async function clFinDiscord(code, redirect, lier) {
     }, 1200);
   } catch (e) {}
 })();
+window.addEventListener("message", ev => {
+  const m = ev.data && ev.data.lumOAuth;
+  if (!m || ev.origin !== location.origin || !_clPopup || m.etat !== _clPopup.etat) return;
+  const lier = _clPopup.lier;
+  _clPopup = null;
+  _clMsg = null;
+  clFinDiscord(m.code, location.origin + location.pathname, lier).catch(e => {
+    _clMsg = { t: e.message, ok: false };
+    clOuvrir();
+  });
+});
 async function clDeconnexion() {
   try {
     await clFetch("/compte/deconnexion", { method: "POST", body: "{}" });
