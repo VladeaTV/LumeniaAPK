@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>LUMENIA : Malakor's Void</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="theme-color" content="#2a1c12" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="LUMENIA" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2" />
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=2" />
+<link rel="stylesheet" href="css/tailwind.css?v=1.90.2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Pixelify+Sans:wght@400;600&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/jeu.css?v=1.90.2">
+<link rel="stylesheet" href="css/theme.css?v=1.90.2">
+<script src="js/theme.js?v=1.90.2"></script>
+<script>var LUMENIA_VERSION='const GAME_VERSION = "1.90.2"';</script>
+</head>
+<body class="min-h-screen antialiased">
+<div id="bg-stage-pre" class="hidden" aria-hidden="true"><div class="bg-layer"></div><div class="bg-layer"></div></div>
+<section id="screen-intro" class="hidden" aria-label="Prologue">
+<div class="li-frame">
+<canvas id="intro-canvas" width="1920" height="1080"></canvas>
+<div id="li-logo" class="li-logo" aria-hidden="true">
+<div class="tl-sub">✦ CHRONIQUES D'UN MONDE BRISÉ ✦</div>
+<div class="tl-main">LUMENIA</div>
+<div class="tl-void">MALAKOR'S VOID</div>
+</div>
+<div id="li-box" class="li-box off" aria-live="polite"><div id="li-who" class="li-who"></div><div id="li-txt" class="li-txt"></div><span class="li-next">▼</span></div>
+</div>
+<button type="button" id="li-skip" class="li-skip ui-btn">PASSER ▶▶</button>
+<div id="li-gate" class="li-gate off"><div class="li-gate-t">PROLOGUE</div><div class="li-gate-s">▶ Touche l'écran pour commencer</div></div>
+</section>
+<section id="screen-title" class="hidden fixed inset-0 z-10 overflow-hidden">
+<canvas id="title-canvas" width="1920" height="1080" class="pixelated"></canvas>
+<div class="title-ui">
+<div class="title-logo">
+<h1 class="sr-only">LUMENIA — Malakor's Void</h1>
+<canvas id="title-logo-cv" class="tlogo" width="300" height="196" aria-hidden="true"></canvas>
+</div>
+<nav id="title-menu" class="title-menu" aria-label="Menu principal"></nav>
+<div class="title-foot"><span id="title-version">v1.16</span><span>Sauvegarde automatique dans ce navigateur</span></div>
+</div>
+</section>
+<section id="screen-slots" class="hidden min-h-screen relative z-10 flex items-center justify-center p-4 sm:p-6">
+<div class="w-full max-w-5xl space-y-4">
+<header class="pre-head">
+<button type="button" id="btn-slots-back" class="pre-back ui-btn">◀ Titre</button>
+<div class="text-center">
+<h1 class="pre-title">CHOISIS TON AVENTURE</h1>
+<p class="pre-sub">3 emplacements indépendants</p>
+</div>
+<button type="button" data-io-import="1" class="pre-back ui-btn" title="Importer une sauvegarde (.json)">📥 Importer</button>
+</header>
+<div id="slots-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+</div>
+</section>
+<section id="screen-creator" class="hidden min-h-screen relative z-10 p-3 sm:p-5">
+<div class="max-w-6xl mx-auto space-y-3">
+<header class="pre-head">
+<button type="button" id="btn-creator-back" class="pre-back ui-btn">◀ Retour</button>
+<div class="text-center">
+<h1 class="pre-title">CRÉATION DU HÉROS</h1>
+<p id="cr-step-label" class="pre-sub">Étape 1 / 4 — Lignée</p>
+</div>
+<button type="button" data-open-config class="pre-back ui-btn" title="Configuration avancée (UNIVERS_CONFIG)">🔧</button>
+</header>
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+<aside class="lg:col-span-4 melvor-panel p-4 space-y-3">
+<div>
+<label for="creator-name-input" class="cr-label">NOM DU HÉROS</label>
+<div class="flex gap-2">
+<input id="creator-name-input" type="text" maxlength="16" value="Aldric" class="cr-input flex-1 min-w-0" />
+<button id="btn-creator-random-name" type="button" title="Nom aléatoire" class="cr-icon ui-btn">🎲</button>
+</div>
+</div>
+<div class="cr-stage">
+<div class="flex justify-between w-full text-[11px] cr-tags"><span id="creator-badge-lineage">Humain</span><span id="creator-badge-class">Chevalier</span></div>
+<canvas id="creator-canvas" width="128" height="128" class="pixelated w-44 h-44 cursor-pointer" title="Clique pour la pose de combat !"></canvas>
+<button id="btn-creator-pose" type="button" class="cr-pose ui-btn">⚔️ Pose de combat</button>
+<span id="creator-badge-weapon" class="text-[10px] text-slate-400">Épée &amp; Bouclier</span>
+</div>
+<div class="grid grid-cols-2 gap-2 text-xs">
+<div class="cr-stat"><span>PV</span><b id="creator-stat-hp" class="text-emerald-400">135</b></div>
+<div class="cr-stat"><span>PM</span><b id="creator-stat-mp" class="text-sky-400">35</b></div>
+<div class="cr-stat"><span>ATQ / DEF</span><b id="creator-stat-atkdef" class="text-yellow-300">13 / 6</b></div>
+<div class="cr-stat"><span>Critique</span><b id="creator-stat-crit" class="text-purple-300">8%</b></div>
+</div>
+<p id="creator-skill-preview" class="text-[11px] text-slate-300 leading-relaxed"></p>
+</aside>
+<main class="lg:col-span-8 melvor-panel p-4 flex flex-col gap-3">
+<div id="cr-tabs" class="grid grid-cols-4 gap-1.5">
+<button type="button" data-crtab="lignee" class="cr-tab ui-btn"><span>1</span> Lignée</button>
+<button type="button" data-crtab="apparence" class="cr-tab ui-btn"><span>2</span> Apparence</button>
+<button type="button" data-crtab="classe" class="cr-tab ui-btn"><span>3</span> Classe</button>
+<button type="button" data-crtab="attributs" class="cr-tab ui-btn"><span>4</span> Attributs <i id="cr-tab-pts" class="cr-pts"></i></button>
+</div>
+<div class="flex-1 min-h-[22rem]">
+<div data-crpane="lignee" class="space-y-2">
+<p class="cr-hint">Ta lignée donne un bonus permanent.</p>
+<div id="creator-lineages-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+</div>
+<div data-crpane="apparence" class="hidden space-y-4">
+<p class="cr-hint">Purement esthétique : tu pourras la changer plus tard avec les skins.</p>
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+<div><label for="creator-genre-select" class="cr-label">SILHOUETTE</label>
+<select id="creator-genre-select" class="cr-input w-full"><option value="homme">Homme</option><option value="femme">Femme</option></select></div>
+<div><label for="creator-hair-select" class="cr-label">COIFFURE</label>
+<select id="creator-hair-select" class="cr-input w-full">
+<option value="court">Court en Pointes</option><option value="meche">Mèche Balayée</option><option value="degrade">Dégradé</option><option value="milong">Mi-Long</option><option value="catogan">Catogan</option><option value="boucles">Boucles Courtes</option><option value="chauve">Crâne Rasé</option><option value="samourai">Chignon Samouraï</option>
+</select></div>
+</div>
+<div class="space-y-3">
+<div><span class="cr-label">PEAU</span><div id="creator-palette-skin" class="flex flex-wrap gap-2"></div></div>
+<div><span class="cr-label">CHEVEUX</span><div id="creator-palette-hair" class="flex flex-wrap gap-2"></div></div>
+<div><span class="cr-label">YEUX</span><div id="creator-palette-eyes" class="flex flex-wrap gap-2"></div></div>
+<div><span class="cr-label">TENUE</span><div id="creator-palette-outfit" class="flex flex-wrap gap-2"></div></div>
+<div><span class="cr-label">PANTALON</span><div id="creator-palette-pants" class="flex flex-wrap gap-2"></div></div>
+</div>
+</div>
+<div data-crpane="classe" class="hidden space-y-2">
+<p class="cr-hint">Ta classe définit ton arme, ta compétence active et ton style de combat.</p>
+<div class="cr-arena"><canvas id="cr-arena-canvas" width="640" height="210" class="pixelated"></canvas>
+<div id="cr-arena-cap" class="cr-arena-cap"></div>
+<button type="button" id="cr-arena-more" class="ui-btn cr-more">🌳 En savoir plus</button></div>
+<div id="creator-classes-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+</div>
+<div data-crpane="attributs" class="hidden space-y-3">
+<div class="flex items-center justify-between gap-2">
+<p class="cr-hint">Répartis 10 points. Tu en gagneras d'autres à chaque niveau.</p>
+<div class="flex items-center gap-2 shrink-0">
+<span class="cr-chip">Restants : <b id="creator-points-left" class="text-[#ffd54f]">10</b></span>
+<button id="btn-creator-reset-stats" type="button" class="cr-icon ui-btn text-xs px-2.5" title="Remettre à zéro">↺</button>
+</div>
+</div>
+<div id="creator-attributes-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+</div>
+</div>
+<div class="flex items-center justify-between gap-2 border-t-2 border-[#1c2a52] pt-3">
+<button type="button" id="btn-cr-prev" class="cr-nav ui-btn">◀ Précédent</button>
+<div class="flex items-center gap-2">
+<button type="button" id="btn-cr-next" class="cr-nav ui-btn">Suivant ▶</button>
+<button id="btn-enter-kingdom" type="button" class="cr-go ui-btn">⚔ ENTRER DANS LE ROYAUME</button>
+</div>
+</div>
+</main>
+</div>
+</div>
+</section>
+<section id="screen-game" class="hidden min-h-screen flex flex-col lg:flex-row lg:h-screen lg:overflow-hidden">
+<div id="bg-stage" aria-hidden="true"><div class="bg-layer"></div><div class="bg-layer"></div></div>
+<aside id="melvor-sidebar"
+class="w-full lg:w-56 shrink-0 border-b lg:border-b-0 flex flex-col justify-between lg:h-screen lg:overflow-y-auto">
+<div class="p-3 space-y-3">
+<div class="sb-logo flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<div class="sb-crest">⚔️</div>
+<div>
+<div class="font-pixel-retro text-[15px] font-bold tracking-wider text-[#ffd54f] leading-none">LUMENIA</div>
+<div class="font-pixel-retro text-[9px] text-slate-400 mt-1 tracking-wide">MALAKOR'S VOID</div>
+</div>
+</div>
+<button id="btn-mobile-menu" type="button" class="lg:hidden ui-btn px-3 py-1.5 bg-slate-800 border border-slate-600 rounded-md text-xs text-slate-200">⚙️ Options</button>
+</div>
+<button type="button" id="btn-open-hub" class="hub-open ui-btn">▦ Vue d'ensemble <span class="opt-key">Tab</span></button>
+<nav id="sidebar-nav-groups" class="hidden lg:block space-y-2.5">
+<div class="nav-group" data-group="aventure">
+<button type="button" class="nav-gh"><span>⚔ AVENTURE</span><span class="car">▾</span></button>
+<div class="nav-list">
+<button type="button" data-nav="noel" class="nav-item ui-btn" style="display:none"><span class="ni-ic">🎄</span><span class="ni-tx">Village de Noël</span><span class="nb">❄️</span></button>
+<button type="button" data-nav="expedition" class="nav-item ui-btn"><span class="ni-ic">🗺️</span><span class="ni-tx">Expédition</span><span id="pulse-expedition" class="hidden w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span></button>
+<button type="button" data-nav="campement" class="nav-item ui-btn"><span class="ni-ic">🏕️</span><span class="ni-tx">Campement</span><span id="sb-camp-lvl" class="nb tabular-nums"></span></button>
+<button type="button" data-nav="groupe" class="nav-item ui-btn"><span class="ni-ic">🤝</span><span class="ni-tx">Groupe</span><span id="sb-coop" class="nb"></span></button>
+<button type="button" data-nav="ecurie" class="nav-item ui-btn"><span class="ni-ic">🐎</span><span class="ni-tx">Écurie</span><span id="sb-mount" class="nb"></span></button>
+<button type="button" data-nav="objectifs" class="nav-item ui-btn"><span class="ni-ic">📅</span><span class="ni-tx">Quêtes</span><span id="sb-quest" class="nb"></span></button>
+<button type="button" data-nav="codex" class="nav-item ui-btn"><span class="ni-ic">📖</span><span class="ni-tx">Codex</span><span id="sb-codex" class="nb tabular-nums"></span></button>
+<button type="button" data-nav="succes" class="nav-item ui-btn"><span class="ni-ic">🏆</span><span class="ni-tx">Succès</span><span id="sb-ach" class="nb"></span></button>
+<button type="button" data-nav="classement" class="nav-item ui-btn"><span class="ni-ic">🏆</span><span class="ni-tx">Classement</span></button>
+</div>
+</div>
+<div class="nav-group" data-group="metiers">
+<button type="button" class="nav-gh"><span>⛏ MÉTIERS</span><span class="car">▾</span></button>
+<div class="nav-list">
+<button type="button" data-nav="peche" class="nav-item ui-btn"><span class="ni-ic">🎣</span><span class="ni-tx">Pêche</span><span id="pulse-peche" class="hidden w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span><span id="sb-lvl-peche" class="nb tabular-nums">N.1</span></button>
+<button type="button" data-nav="minage" class="nav-item ui-btn"><span class="ni-ic">⛏️</span><span class="ni-tx">Minage</span><span id="pulse-minage" class="hidden w-2 h-2 rounded-full bg-amber-400 animate-ping"></span><span id="sb-lvl-minage" class="nb tabular-nums">N.1</span></button>
+<button type="button" data-nav="recolte" class="nav-item ui-btn"><span class="ni-ic">🌿</span><span class="ni-tx">Récolte</span><span id="pulse-recolte" class="hidden w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span><span id="sb-lvl-recolte" class="nb tabular-nums">N.1</span></button>
+<button type="button" data-nav="eclats" class="nav-item ui-btn"><span class="ni-ic">🔸</span><span class="ni-tx">Mine d'Éclats</span><span id="pulse-eclats" class="hidden w-2 h-2 rounded-full bg-orange-400 animate-ping"></span><span id="sb-lvl-eclats" class="nb tabular-nums">N.1</span></button>
+<button type="button" data-nav="bucheron" class="nav-item ui-btn"><span class="ni-ic">🪓</span><span class="ni-tx">Bûcheron</span><span id="pulse-bucheron" class="hidden w-2 h-2 rounded-full bg-lime-400 animate-ping"></span><span id="sb-lvl-bucheron" class="nb tabular-nums">N.1</span></button>
+<button type="button" data-nav="ombres" class="nav-item ui-btn hidden"><span class="ni-ic">🌑</span><span class="ni-tx">Ombres</span><span class="nb tabular-nums">0/0</span></button>
+</div>
+</div>
+<div class="nav-group" data-group="atelier">
+<button type="button" class="nav-gh"><span>🔨 ATELIER</span><span class="car">▾</span></button>
+<div class="nav-list">
+<button type="button" data-nav="forge" class="nav-item ui-btn"><span class="ni-ic">🔨</span><span class="ni-tx">Forge</span><span id="sb-lvl-forge" class="nb tabular-nums">N.1</span></button>
+<button type="button" data-nav="alchimie" class="nav-item ui-btn"><span class="ni-ic">⚗️</span><span class="ni-tx">Alchimie</span><span id="sb-lvl-alchimie" class="nb tabular-nums">N.1</span></button>
+<button type="button" data-nav="forge_etoilee" class="nav-item ui-btn"><span class="ni-ic">🌠</span><span class="ni-tx">Forge Étoilée</span><span class="nb">N.20+</span></button>
+<button type="button" data-nav="perfectionner" class="nav-item ui-btn"><span class="ni-ic">✨</span><span class="ni-tx">Perfectionner</span><span id="sb-perfect-frag" class="nb">🔒 N.20</span></button>
+<button type="button" data-nav="sanctuaire" class="nav-item ui-btn"><span class="ni-ic">🌌</span><span class="ni-tx">Sanctuaire</span></button>
+</div>
+</div>
+<div class="nav-group" data-group="artisanat">
+<button type="button" class="nav-gh"><span>💎 ARTISANAT</span><span class="car">▾</span></button>
+<div class="nav-list">
+<button type="button" data-nav="joaillerie" class="nav-item ui-btn"><span class="ni-ic">💎</span><span class="ni-tx">Joaillerie</span><span id="sb-lvl-joaillerie" class="nb tabular-nums">N.1</span></button>
+</div>
+</div>
+<div class="nav-group" data-group="heros">
+<button type="button" class="nav-gh"><span>🧙 HÉROS</span><span class="car">▾</span></button>
+<div class="nav-list">
+<button type="button" data-nav="heros" class="nav-item ui-btn"><span class="ni-ic">🧙</span><span class="ni-tx">Héros</span><span id="sb-free-pts" class="hidden px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-bold text-[10px]">0</span></button>
+<button type="button" data-nav="inventaire" class="nav-item ui-btn"><span class="ni-ic">🎒</span><span class="ni-tx">Inventaire</span><span id="sb-bag-count" class="nb tabular-nums">3/24</span></button>
+<button type="button" data-nav="competences" class="nav-item ui-btn"><span class="ni-ic">🌳</span><span class="ni-tx">Compétences</span><span id="sb-skill-new" class="nb tabular-nums"></span></button>
+<button type="button" data-nav="autel" class="nav-item ui-btn" style="display:none"><span class="ni-ic">🔮</span><span class="ni-tx">Autel Runique</span><span id="sb-rune-pts" class="nb tabular-nums"></span></button>
+<button type="button" data-nav="creuset" class="nav-item ui-btn" style="display:none"><span class="ni-ic">🌀</span><span class="ni-tx">Creuset</span><span id="sb-occ-pts" class="nb tabular-nums"></span></button>
+<button type="button" data-nav="compagnon" class="nav-item ui-btn" style="display:none"><span class="ni-ic">🐾</span><span class="ni-tx">Compagnon</span></button>
+<button type="button" data-nav="garderobe" class="nav-item ui-btn"><span class="ni-ic">🎭</span><span class="ni-tx">Apparence</span></button>
+<button type="button" data-nav="autovente" class="nav-item ui-btn"><span class="ni-ic">💰</span><span class="ni-tx">Vente auto</span><span id="sb-autosell-state" class="nb">OFF</span></button>
+</div>
+</div>
+</nav>
+</div>
+<div class="hidden lg:block p-3 pt-0 space-y-2">
+<button type="button" id="btn-open-options" class="opt-open ui-btn">⚙️ Menu Options <span class="opt-key">Échap</span></button>
+<div class="sb-tools hidden" aria-hidden="true">
+<button type="button" data-nav="tuto" class="nav-item sb-tool ui-btn" title="Tutoriel">📖</button>
+<button type="button" id="btn-open-patch" class="sb-tool ui-btn" title="Notes de mise à jour">📜</button>
+<button type="button" id="btn-switch-slot" class="sb-tool ui-btn" title="Sauvegardes (emplacement)">💾<span id="sb-slot-num" class="sb-slot"></span></button>
+<button type="button" id="btn-open-io" class="sb-tool ui-btn" title="Export / Import de sauvegarde">📦</button>
+<button type="button" data-open-config class="sb-tool ui-btn" title="Configuration avancée (UNIVERS_CONFIG)">🔧</button>
+<button type="button" id="btn-nav-new-game" class="sb-tool sb-danger ui-btn" title="Effacer &amp; Recommencer">🗑️</button>
+</div>
+<div class="text-center font-pixel-retro text-[9px] text-slate-500 tracking-wide">● SAUVEGARDE AUTO</div>
+</div>
+</aside>
+<div class="flex-1 flex flex-col min-w-0 lg:h-screen lg:overflow-hidden">
+<header id="game-head" class="bg-[#0f172a] border-b border-[#334155] px-4 sm:px-5 py-2 shrink-0">
+<div class="max-w-[90rem] mx-auto flex flex-wrap items-center justify-between gap-3">
+<div class="flex items-center gap-3">
+<div data-stat-tip="hero-live" class="w-12 h-12 rounded-lg bg-slate-900 border border-slate-600 p-1 shrink-0 flex items-center justify-center cursor-help hover:border-amber-400/70">
+<canvas id="topbar-hero-canvas" width="128" height="128" class="pixelated w-10 h-10"></canvas>
+</div>
+<div>
+<div class="flex flex-wrap items-center gap-2">
+<span id="tb-hero-name" class="text-sm font-bold text-white">Aldric</span>
+<span id="tb-hero-title" class="hidden text-[11px] italic font-semibold text-amber-200"></span>
+<span id="tb-cycle" class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-900/70 border border-slate-700 text-slate-300 tabular-nums" title="Cycle jour / nuit (10 min)"></span>
+<span id="tb-hero-lvl" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 tabular-nums">
+Combat Niv. 1
+</span>
+<span id="tb-online" role="button" tabindex="0" class="hidden cursor-pointer hover:brightness-125 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 tabular-nums" aria-label="Voir les joueurs connectés"></span>
+<span id="tb-injury-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/60 tabular-nums">
+🩸 Blessure Grave (05:00)
+</span>
+</div>
+<div class="w-44 sm:w-52 mt-1.5">
+<div class="flex justify-between text-[10px] text-slate-400 tabular-nums">
+<span>EXP</span>
+<span id="tb-xp-text">0 / 160</span>
+</div>
+<div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-0.5">
+<div id="tb-xp-bar" class="h-full bg-amber-400 transition-all duration-200" style="width: 0%"></div>
+</div>
+</div>
+</div>
+</div>
+<div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+<div class="w-32 bg-slate-900/90 border border-slate-700 rounded-lg px-2.5 py-1.5">
+<div class="flex justify-between text-[11px] tabular-nums">
+<span class="font-semibold text-emerald-400">PV</span>
+<span id="tb-hp-text" class="text-slate-200">135/135</span>
+</div>
+<div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+<div id="tb-hp-bar" class="h-full bg-emerald-500 transition-all duration-150" style="width: 100%"></div>
+</div>
+</div>
+<div class="w-28 bg-slate-900/90 border border-slate-700 rounded-lg px-2.5 py-1.5">
+<div class="flex justify-between text-[11px] tabular-nums">
+<span class="font-semibold text-sky-400">PM</span>
+<span id="tb-mp-text" class="text-slate-200">35/35</span>
+</div>
+<div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+<div id="tb-mp-bar" class="h-full bg-sky-500 transition-all duration-150" style="width: 100%"></div>
+</div>
+</div>
+<div id="tb-res" class="flex flex-wrap items-center gap-1.5">
+<span id="tb-bp-chip" class="hud-chip text-amber-200 font-bold" title="Battle Power : ton score de combat (stats, équipement, panoplies, talents…)">⚔️ <span id="tb-bp">0</span> <span class="text-[9px] opacity-70">BP</span></span>
+<span class="hud-chip text-orange-300" title="Coupons de Repos (soin au feu de camp, max 10)">🎟️ <span id="tb-coupons">1</span></span>
+<span class="hud-chip text-amber-300" title="Coupons Dorés (monnaie du marchand, max 120)">🎫 <span id="tb-coupons-or">0</span></span>
+<span class="hud-chip text-rose-300" title="Potions de Soin restantes"><i class="pxi pxi-potion_soin"></i> <span id="tb-pot">0</span></span>
+<span id="tb-elx-chip" class="hud-chip text-fuchsia-300 hidden" title="Grands Élixirs restants"><i class="pxi pxi-elixir_royal"></i> <span id="tb-elx">0</span></span>
+<span id="tb-ration-chip" class="hud-chip text-amber-200 hidden" title="Rations du Rôdeur restantes"><i class="pxi pxi-ration_voyage"></i> <span id="tb-ration">0</span></span>
+<span class="hud-chip text-yellow-300" title="Or : monnaie principale (boutique, montures, forge…)"><i class=pxi-or></i> <span id="tb-gold">25</span></span>
+<span class="hud-chip text-orange-300" title="Éclats de Forge (monnaie du menu Perfectionner)"><i class="pxi pxi-eclat_forge"></i> <span id="tb-frag">0</span></span>
+<span class="hud-chip text-slate-300" title="Sac : places occupées / places totales">🎒 <b id="tb-bag" class="text-white">3/24</b></span>
+</div>
+<div id="tb-quick" class="relative flex items-center gap-1.5">
+<button id="btn-topbar-vol" type="button" title="Réglages du volume"
+class="ui-btn w-9 h-9 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-sm">🎚️</button>
+<div id="vol-panel" class="hidden absolute right-0 top-11 z-50 w-64 melvor-panel p-3.5 space-y-3 shadow-2xl border border-slate-600">
+<div class="text-xs font-bold text-white">🎚️ Volume</div>
+<div class="space-y-1">
+<div class="flex items-center justify-between text-[11px]"><label class="flex items-center gap-1.5 text-slate-200"><input id="chk-vol-music" type="checkbox" class="accent-amber-500"> 🎵 Musique</label><span id="lbl-vol-music" class="text-amber-300 tabular-nums">70%</span></div>
+<input id="rng-vol-music" type="range" min="0" max="100" step="1" class="w-full accent-amber-500">
+</div>
+<div class="space-y-1">
+<div class="flex items-center justify-between text-[11px]"><label class="flex items-center gap-1.5 text-slate-200"><input id="chk-vol-sfx" type="checkbox" class="accent-amber-500"> 🔊 Bruitages</label><span id="lbl-vol-sfx" class="text-amber-300 tabular-nums">80%</span></div>
+<input id="rng-vol-sfx" type="range" min="0" max="100" step="1" class="w-full accent-amber-500">
+</div>
+<p class="text-[10px] text-slate-500">Réglages enregistrés avec la sauvegarde.</p>
+</div>
+<button id="btn-topbar-save" type="button" title="Sauvegarder maintenant"
+class="ui-btn px-2.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-200">
+💾
+</button>
+<button id="btn-topbar-music" type="button" title="Activer/Couper la musique"
+class="ui-btn w-9 h-9 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-sm">🎵</button>
+<button id="btn-topbar-sfx" type="button" title="Activer/Couper les sons"
+class="ui-btn px-2.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-200">
+🔊
+</button>
+</div>
+</div>
+</div>
+</header>
+<main id="main-scroll" class="flex-1 p-3 sm:p-4 lg:overflow-y-auto">
+<div class="max-w-[90rem] mx-auto">
+<section id="view-expedition" class="game-view space-y-4">
+<div id="guide-box"></div>
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+<div class="xl:col-span-8 melvor-panel p-3 sm:p-4 space-y-3 min-w-0">
+<div class="flex flex-wrap items-center justify-between gap-2">
+<div class="flex items-center gap-2.5 min-w-0">
+<span id="exp-biome-icon" class="text-2xl">🌲</span>
+<div class="min-w-0">
+<div class="flex flex-wrap items-center gap-2">
+<h2 id="exp-biome-title" class="text-sm font-bold text-white">Forêt des Murmures</h2>
+<span id="exp-status-pill" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-800 text-amber-200 border border-slate-600">Au campement</span>
+</div>
+<p id="exp-biome-subtitle" class="text-[11px] text-slate-400 truncate max-w-[34rem]">Sentiers moussus.</p>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button id="btn-exp-start" type="button" class="ui-btn px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg text-xs shadow">▶ Lancer l'Expédition</button>
+<button id="btn-exp-stop" type="button" title="Abandonner : perd la moitié du butin non sécurisé" class="hidden ui-btn px-3.5 py-1.5 bg-rose-700 hover:bg-rose-600 text-white font-semibold rounded-lg text-xs">■ Abandonner <span class="opacity-70 font-normal">(−½ butin)</span></button>
+<button type="button" data-open-tuto="expedition" title="Tutoriel" class="ui-btn px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-sky-300">❓</button>
+</div>
+</div>
+<div id="train-panel" class="hidden melvor-card p-2.5 border border-amber-500/40" style="background:linear-gradient(180deg,rgba(120,53,15,.18),rgba(15,23,42,.6))"></div>
+<div class="relative rounded-xl overflow-hidden border border-slate-700/70 bg-slate-950">
+<div id="scene-stage" class="relative mx-auto" style="position: relative; max-width: 960px;">
+<canvas id="biome-scene-canvas" width="640" height="210" class="pixelated w-full h-auto block" style="aspect-ratio: 640 / 210;"></canvas>
+<div id="camp-chip" class="hidden stage-chip text-center" style="position:absolute;left:50%;top:8px;transform:translateX(-50%);pointer-events:none;white-space:nowrap;z-index:2;"><div class="text-[11px] font-semibold text-orange-200">🔥 Repos au campement</div><div class="text-[10px] text-slate-400">Cuisson à la broche &amp; récupération</div></div>
+<div id="exp-path-dialog" class="hidden absolute"
+style="position: absolute; left: 52%; top: 3%; width: 44%; min-width: 170px; max-width: 300px; padding: 10px 12px; background: linear-gradient(180deg,#0c194d,#050a24); border: 3px solid #f8fafc; box-shadow: 0 0 0 2px #02040c, inset 0 0 0 2px #6488d8, 0 8px 18px rgba(0,0,0,.7); border-radius: 6px;">
+<div id="exp-path-dialog-title" class="font-pixel-retro" style="font-size: 12px; color: #ffd54f; line-height: 1.3;">Grotte</div>
+<div id="exp-path-dialog-q" class="font-pixel-retro" style="font-size: 11px; color: #e2e8f0; margin: 5px 0 8px;">Entrer dans cette grotte ?</div>
+<div style="display: flex; gap: 8px;">
+<button id="btn-path-yes" type="button" class="ui-btn font-pixel-retro"
+style="flex: 1; padding: 5px 0; font-size: 12px; font-weight: 700; color: #052e16; background: #4ade80; border: 2px solid #f8fafc; border-radius: 4px;">▶ OUI</button>
+<button id="btn-path-no" type="button" class="ui-btn font-pixel-retro"
+style="flex: 1; padding: 5px 0; font-size: 12px; font-weight: 700; color: #450a0a; background: #fca5a5; border: 2px solid #f8fafc; border-radius: 4px;">NON</button>
+</div>
+</div>
+<div id="ult-gauge-box" class="stage-chip absolute left-2 top-2 w-44">
+<div class="flex justify-between items-center text-[10px] leading-none mb-1">
+<span id="ult-name" class="font-semibold text-amber-300 truncate">🌟 Ultime</span>
+<span class="flex items-center gap-1"><span id="ult-ready" class="hidden text-[9px] font-bold text-slate-950 bg-amber-300 rounded px-1 animate-pulse">PRÊT</span><span id="ult-pct" class="tabular-nums text-slate-200">0%</span></span>
+</div>
+<div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden"><div id="ult-bar" class="h-full transition-all duration-200" style="width: 0%; background: linear-gradient(90deg, #f59e0b, #fde047);"></div></div>
+</div>
+<div id="combat-hud-overlay" class="hidden absolute inset-0 pointer-events-none">
+<div class="stage-chip absolute right-2 top-2 w-52">
+<div class="flex justify-between items-center gap-2 mb-1">
+<span id="combat-enemy-name" class="text-[11px] font-bold text-rose-300 truncate">Ennemi</span>
+<span id="combat-turn-badge" class="text-[10px] font-semibold px-1.5 rounded bg-slate-800/90 text-amber-300 whitespace-nowrap">…</span>
+</div>
+<div class="w-full h-2 bg-slate-950 rounded-full overflow-hidden"><div id="combat-enemy-hp-bar" class="h-full bg-rose-500 transition-all duration-150" style="width: 100%"></div></div>
+<div id="combat-enemy-hp-text" class="text-[10px] text-slate-300 tabular-nums text-right mt-0.5">0/0 PV</div>
+<div class="flex items-center gap-1 mt-0.5" title="Jauge d'action du monstre : il attaque quand elle est pleine"><span class="text-[9px] text-orange-300">⚡</span><div class="flex-1 h-1 bg-slate-950 rounded-full overflow-hidden"><div id="combat-enemy-atb-bar" class="h-full bg-gradient-to-r from-orange-500 to-amber-300" style="width:0%"></div></div></div>
+</div>
+<div class="absolute left-0 right-0 bottom-0 h-1.5 bg-black/60"><div id="combat-atb-bar" class="h-full bg-amber-400" style="width: 0%"></div></div>
+</div>
+<div id="skill-strip" class="absolute left-2 bottom-3 z-10 flex flex-col items-start gap-1"></div>
+<div id="skill-tip" class="hidden absolute left-2 z-20 w-64 stage-tip" style="bottom: 4.6rem;"></div>
+<div id="combat-status-line" class="hidden stage-chip absolute right-2 bottom-3 text-[10px] flex flex-col items-end gap-0.5 max-w-[48%]"></div>
+</div>
+</div>
+<div id="stage-below"></div>
+<div class="space-y-1">
+<div class="flex justify-between text-[11px] text-slate-400 tabular-nums">
+<span>Exploration <span class="text-slate-500">— 100 % = butin sécurisé + 🎫</span></span>
+<span id="exp-progress-text" class="text-slate-200 font-medium">0%</span>
+</div>
+<div class="w-full h-2 bg-slate-900 border border-slate-700 rounded-full overflow-hidden">
+<div id="exp-progress-bar" class="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-150" style="width: 0%"></div>
+</div>
+</div>
+<div id="exp-event-banner" class="hidden bg-indigo-950/85 border border-indigo-400/50 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
+<div class="space-y-0.5">
+<div id="exp-event-title" class="text-xs font-bold text-cyan-300">🌿 Plante Sauvage Rare repérée !</div>
+<div id="exp-event-desc" class="text-xs text-slate-200">Une Fleur de Lune brille sous le couvert des arbres.</div>
+</div>
+<div class="flex items-center gap-2">
+<button id="btn-exp-event-collect" type="button"
+class="ui-btn px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg text-xs">
+✨ Récolter maintenant
+</button>
+<button id="btn-exp-event-ignore" type="button"
+class="ui-btn px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-300">
+Continuer
+</button>
+</div>
+</div>
+<div id="exp-unsecured-box" class="hidden melvor-card p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+<span class="font-semibold text-amber-300">🎒 Butin non sécurisé (perdu en cas de défaite) :</span>
+<span id="exp-unsecured-summary" class="text-slate-200">0 Or</span>
+</div>
+<div id="exp-cave-box" class="hidden rounded-lg border border-indigo-500/50 bg-indigo-950/50 p-3 space-y-2">
+<div class="flex flex-wrap items-center justify-between gap-2">
+<span id="exp-cave-title" class="text-xs font-bold text-indigo-300">🕳️ Grotte</span>
+<button id="btn-exp-cave-leave" type="button"
+class="ui-btn px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-[11px] text-slate-200">
+↩️ Quitter la grotte (garde le butin)
+</button>
+</div>
+<div class="w-full h-2 bg-slate-950 border border-indigo-900 rounded-full overflow-hidden">
+<div id="exp-cave-bar" class="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-400 transition-all duration-150" style="width: 0%"></div>
+</div>
+</div>
+<div id="exp-camp-bar" class="flex flex-wrap items-center gap-2 text-xs">
+<span class="px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-slate-700 text-orange-200 tabular-nums" title="Coupons de repos / Coupons dorés du marchand">🎟️ <b id="camp-coupons-count">1</b>/10 <span class="text-slate-600 mx-1">|</span> 🎫 <b id="camp-coupons-or">0</b>/120</span>
+<button id="btn-camp-heal" type="button" class="ui-btn px-3 py-1.5 bg-orange-600 hover:bg-orange-500 text-white font-semibold rounded-lg">🔥 Se reposer (1 🎟️)</button>
+<button id="btn-open-marchand" type="button" class="hidden ui-btn px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 font-semibold rounded-lg">🛒 Marchand</button>
+<button type="button" data-nav-go="campement" class="ui-btn ml-auto px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 rounded-lg">🏕️ Personnaliser le camp</button>
+</div>
+<div id="combat-items-bar" class="hidden"></div>
+<div id="combat-items-menu" class="hidden melvor-card p-2.5 space-y-2 border border-emerald-500/40"></div>
+<div id="combat-actions-bar" class="hidden grid grid-cols-5 gap-2">
+<button id="btn-combat-atk" type="button" class="ui-btn act-btn act-atk"><span class="act-ic">⚔️</span><span>Attaquer</span><small>ATQ de base</small></button>
+<button id="btn-combat-skill" type="button" class="ui-btn act-btn act-skill"><span class="act-ic">✨</span><span id="combat-skill-label">Compétence</span><small id="combat-skill-cost">12 PM</small></button>
+<button id="btn-combat-potion" type="button" class="ui-btn act-btn act-potion"><span class="act-ic">🎒</span><span>Objets</span><small id="combat-potion-count">Potions, rations…</small></button>
+<button id="btn-combat-flee" type="button" class="ui-btn act-btn act-flee"><span class="act-ic">🏃</span><span>Fuir</span><small>Sauf boss</small></button>
+<button id="btn-combat-ult" type="button" class="ui-btn act-btn act-ult"><span class="act-ic">🌟</span><span id="combat-ult-label">Ultime</span><small id="combat-ult-cost">0%</small></button>
+</div>
+</div>
+<div class="xl:col-span-4 melvor-panel relative min-w-0 h-72 xl:h-auto xl:min-h-[20rem]"><div class="flex flex-col h-full p-3 sm:p-4 xl:absolute xl:inset-0">
+<div class="flex items-center justify-between mb-2">
+<h3 class="text-sm font-bold text-white">📜 Journal d'Expédition</h3>
+<button id="btn-exp-clear-log" type="button" class="text-xs text-slate-400 hover:text-white">Effacer</button>
+</div>
+<div id="exp-log-feed" class="flex-1 min-h-0 overflow-y-auto space-y-1.5 bg-slate-950/60 border border-slate-800 rounded-lg p-3 text-xs leading-relaxed"></div>
+</div></div>
+</div>
+<div class="melvor-panel p-3 sm:p-4 space-y-3">
+<div class="flex flex-wrap gap-1.5 border-b border-slate-800 pb-2">
+<button type="button" data-exp-tab="dest" class="exp-tab-btn tab-btn tab-on">🗺️ Destination</button>
+<button type="button" data-exp-tab="opts" class="exp-tab-btn tab-btn">⚙️ Automatisation</button>
+</div>
+<div id="exp-tab-dest" class="exp-tab-pane grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_1fr] gap-4 items-start">
+<div id="wm-wrap" class="wm-wrap lg:col-span-7 lg:order-2">
+<div class="wm-frame">
+<div class="wm-head"><span class="wm-title">🗺️ Carte de Lumenia</span><span id="wm-hint" class="wm-hint">Clique sur une région pour la choisir</span></div>
+<div id="wm-box" class="wm-box">
+<canvas id="wm-canvas" width="480" height="300"></canvas>
+<div class="wm-vig"></div><div id="wm-labs"></div>
+<div class="wm-roll wm-roll-top"></div><div class="wm-shine"></div>
+</div>
+</div>
+</div>
+<div class="lg:col-span-5 lg:order-1 lg:row-span-2 space-y-2">
+<h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Destinations</h4>
+<div id="biome-cards-list" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-start"></div>
+</div>
+<div class="lg:col-span-7 lg:order-3 space-y-2">
+<h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">📖 Bestiaire du biome</h4>
+<div id="exp-bestiary" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+</div>
+</div>
+<div id="exp-tab-opts" class="exp-tab-pane hidden grid grid-cols-1 lg:grid-cols-2 gap-3 max-w-5xl text-xs items-start">
+<div class="space-y-3">
+<section class="melvor-card p-3 space-y-1">
+<h4 class="auto-h">🔁 Boucle d'expédition</h4>
+<label class="auto-row"><span class="auto-txt"><b>Relancer l'expédition</b><small>À la fin d'une expédition, ton héros repart tout seul vers la même destination.</small></span><input id="chk-exp-autoloop" type="checkbox" class="tgl" /></label>
+<label class="auto-row auto-sub" id="row-exp-stopmerch"><span class="auto-txt"><b>🛒 S'arrêter si un marchand arrive</b><small>La boucle se met en pause quand un marchand ambulant s'installe au camp.</small></span><input id="chk-exp-stopmerch" type="checkbox" checked class="tgl" /></label>
+</section>
+<section class="melvor-card p-3 space-y-1">
+<h4 class="auto-h">🧭 Sur le chemin</h4>
+<label class="auto-row"><span class="auto-txt"><b>Ramasser les découvertes</b><small>Plantes, filons, coffres et autels sont récoltés sans confirmation.</small></span><input id="chk-exp-autogather" type="checkbox" checked class="tgl" /></label>
+<div class="auto-row auto-col"><span class="auto-txt"><b>🕳️ Chemins alternatifs</b><small>Grottes, ruines et galeries : 3 à 4 chambres puis un gardien. Plus risqué !</small></span><select id="sel-exp-autopath" class="auto-sel"><option value="ask">❓ Me demander (l'expédition attend)</option><option value="enter">🚪 Entrer automatiquement</option><option value="ignore">🚫 Ignorer les chemins</option></select></div>
+<div class="auto-row auto-col"><span class="auto-txt"><b>🏕️ Camps de monstres</b><small>4 vagues puis le chef du camp. Idéal pour farmer une ressource.</small></span><select id="sel-exp-autocamp" class="auto-sel"><option value="ask">❓ Me demander (l'expédition attend)</option><option value="attack">⚔️ Attaquer automatiquement</option><option value="ignore">🚫 Ignorer les camps</option></select></div>
+<div class="auto-row auto-col"><span class="auto-txt"><b>🪨 Boss optionnels</b><small>Golem de Géodes et Vroum Vroum Ballon : un seul combat, gros butin.</small></span><select id="sel-exp-autoboss" class="auto-sel"><option value="ask">❓ Me demander (l'expédition attend)</option><option value="attack">⚔️ Attaquer automatiquement</option><option value="ignore">🚫 Ignorer les boss optionnels</option></select></div>
+</section>
+<section class="melvor-card p-3 space-y-1">
+<h4 class="auto-h">⚔️ Combat</h4>
+<label class="auto-row"><span class="auto-txt"><b>Combat automatique</b><small>L'IA joue tes tours : attaques, compétences, ultime et potions.</small></span><input id="chk-exp-autocombat" type="checkbox" checked class="tgl" /></label>
+<label class="auto-row"><span class="auto-txt"><b>Utiliser les compétences de l'arbre</b><small>L'IA lance aussi les compétences actives débloquées dans l'arbre.</small></span><input id="chk-ai-actifs" type="checkbox" checked class="tgl" /></label>
+<label class="auto-row"><span class="auto-txt"><b>Étourdir les charges des boss</b><small>Quand un boss prépare une grosse attaque, l'IA l'interrompt si elle peut.</small></span><input id="chk-ai-interrompre" type="checkbox" checked class="tgl" /></label>
+</section>
+</div>
+<div class="space-y-3">
+<section class="melvor-card p-3 space-y-1">
+<h4 class="auto-h">🧪 Potions et élixirs</h4>
+<div class="auto-row auto-col"><span class="auto-txt"><b>Boire une potion sous <span id="ai-potion-lbl" class="auto-val">42</span> % de PV</b><small>Plus le seuil est haut, plus l'IA se soigne tôt.</small></span><input id="rng-ai-potion" type="range" min="10" max="80" step="1" value="42" class="w-full accent-emerald-400" /></div>
+<div class="auto-row auto-col"><span class="auto-txt"><b>Potion à boire</b><small>« Automatique » prend la plus petite potion qui suffit, pour ne pas gâcher les grandes.</small></span><select id="sel-ai-potion" class="auto-sel"></select></div>
+<div id="ai-potion-prio" class="space-y-1.5"></div>
+<div class="auto-row auto-col"><span class="auto-txt"><b>Élixirs et fioles</b><small>Bus avant le combat sans perdre de tour, ils durent d'un combat à l'autre. 2 actifs à la fois (+1 avec l'Alchimie niv. 50, +1 pour l'Alchimiste) : l'IA prend les plus forts. L'Alchimiste lance aussi ses fioles.</small></span><select id="sel-ai-elixirs" class="auto-sel"><option value="boss">⭐ Contre les élites, gardiens et boss</option><option value="always">♾️ À chaque combat</option><option value="off">🚫 Jamais (à la main seulement)</option></select></div>
+</section>
+<section class="melvor-card p-3 space-y-1">
+<h4 class="auto-h">🌗 Affichage</h4>
+<label class="auto-row"><span class="auto-txt"><b>Cycle jour / nuit</b><small>Le ciel passe de l'aube au jour, au crépuscule puis à la nuit toutes les 10 minutes.</small></span><input id="chk-daycycle" type="checkbox" checked class="tgl" /></label>
+</section>
+</div>
+</div>
+</div>
+</section>
+<section id="view-campement" class="hidden game-view space-y-4">
+<div class="melvor-panel p-4 space-y-3">
+<div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+<div><h2 class="text-base font-bold text-white">🏕️ Campement</h2></div>
+<button type="button" data-nav-go="bucheron" class="ui-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-lime-700 hover:bg-lime-600 text-white">🪓 Aller chez le Bûcheron</button>
+</div>
+<div id="exp-tab-camp" class="space-y-3">
+<button type="button" id="btn-camp-decorer" class="ui-btn w-full py-3 rounded-xl text-sm font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-lg">🎨 Décorer mon camp</button>
+<div class="rounded-xl overflow-hidden border border-slate-700 bg-slate-950 relative">
+<div id="camp-editor-scroll"><canvas id="camp-editor-canvas" width="960" height="210" class="pixelated w-full block" style="aspect-ratio: 960 / 210; touch-action: none;"></canvas></div>
+<span class="cm-mob-hint">↔ Glisse pour défiler • glisse un meuble pour le placer</span>
+<span class="absolute top-2 left-2 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-black/60 text-amber-200 border border-amber-700/60">🏕️ Votre campement — glissez les décorations pour les déplacer</span>
+<button type="button" id="btn-camp-meubles" class="ui-btn absolute top-2 right-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-lg">🪑 Mes meubles</button>
+</div>
+<div class="melvor-card px-3 py-2 flex flex-wrap items-center gap-3 text-xs">
+<span class="text-slate-300 font-semibold">🔭 Champ de vision du camp</span>
+<button type="button" data-fov="-" class="ui-btn w-7 h-7 rounded-md bg-slate-800 border border-slate-600 text-slate-200">−</button>
+<input id="camp-fov-range" type="range" min="70" max="140" step="1" value="100" class="flex-1 min-w-[140px] accent-amber-400">
+<button type="button" data-fov="+" class="ui-btn w-7 h-7 rounded-md bg-slate-800 border border-slate-600 text-slate-200">+</button>
+<b id="camp-fov-val" class="text-amber-300 tabular-nums w-10 text-right">100%</b>
+<button type="button" data-fov="r" class="ui-btn px-2 h-7 rounded-md bg-slate-800 border border-slate-600 text-slate-300" title="Réinitialiser">⟲</button>
+</div>
+<div id="camp-skins"></div>
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start">
+<div class="space-y-3">
+<h3 class="text-sm font-bold text-orange-300">💤 Récupération au camp</h3>
+<div class="melvor-card p-3 text-xs space-y-1 tabular-nums">
+<div class="flex justify-between text-slate-300"><span>Régénération hors combat (base : 1 h pour 100 %) :</span><span id="camp-regen-rate" class="text-emerald-400">+2.25 PV/min</span></div>
+<div class="flex justify-between text-slate-400"><span>Temps avant récupération complète :</span><b id="camp-regen-timer" class="text-slate-200">PV au maximum</b></div>
+</div>
+</div>
+<div id="camp-shop" class="lg:col-span-2 space-y-3"></div>
+</div>
+</div>
+</div>
+</section>
+<section id="view-profession" class="hidden game-view space-y-6"></section>
+<section id="view-bucheron" class="hidden game-view space-y-6"></section>
+<section id="view-ombres" class="hidden game-view space-y-4"></section>
+<section id="view-forge-etoilee" class="hidden game-view space-y-6"></section>
+<section id="view-perfectionner" class="hidden game-view space-y-6"></section>
+<section id="view-alchimie" class="hidden game-view space-y-6"></section>
+<section id="view-joaillerie" class="hidden game-view space-y-6"></section>
+<section id="view-noel" class="hidden game-view space-y-6"></section>
+<section id="view-forge" class="hidden game-view space-y-6">
+<div class="melvor-panel p-5 space-y-5">
+<div class="flex flex-wrap items-stretch justify-between gap-4 border-b border-slate-800 pb-4">
+<div class="flex-1 min-w-[18rem] space-y-3">
+<div class="flex items-center gap-3.5">
+<div class="w-11 h-11 rounded-xl bg-orange-500/15 border border-orange-400/40 flex items-center justify-center text-2xl">
+🔨
+</div>
+<div>
+<h2 class="text-base font-bold text-white flex items-center gap-2">Forge du Maître Artisan
+<button type="button" data-open-tuto="forge" class="ui-btn px-2 py-0.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded text-[11px] font-medium text-sky-300">❓ Tutoriel</button>
+</h2>
+<p class="text-xs text-slate-400">
+Combinez vos ressources de métiers et vos trouvailles exclusives d'expédition.
+</p>
+</div>
+</div>
+<div class="flex flex-wrap gap-3 items-stretch">
+<div class="w-full sm:w-56 melvor-card p-3">
+<div class="flex justify-between text-xs mb-1 tabular-nums">
+<span class="font-semibold text-orange-300">Forge Niv. <span id="forge-lvl-num">1</span></span>
+<span id="forge-xp-text" class="text-slate-400">0 / 110 XP</span>
+</div>
+<div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+<div id="forge-xp-bar" class="h-full bg-orange-400 transition-all duration-200" style="width: 0%"></div>
+</div>
+</div>
+<div class="flex-1 min-w-[14rem] melvor-card p-3 text-xs space-y-1.5"><span class="text-slate-300 font-medium">Rangs de qualité possibles :</span><div id="forge-quality-chances" class="flex flex-wrap gap-1.5 tabular-nums"></div></div>
+</div>
+</div>
+<div class="relative mx-auto w-full sm:w-80 rounded-2xl border-2 border-slate-600 bg-slate-950 overflow-hidden shadow-lg">
+<canvas id="forge-scene-canvas" width="320" height="144" class="pixelated w-full block"></canvas>
+<span class="absolute top-2 left-2 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-black/60 text-orange-200 border border-slate-600">🔨 Atelier de forge</span>
+</div>
+</div>
+<div id="forge-mastery-box" class="w-full"></div>
+<div id="forge-modes" class="forge-modes" role="tablist">
+<button type="button" data-forge-mode="fab" class="fm-tab ui-btn" role="tab"><span class="fm-ic">🔨</span><span><b>Fabriquer</b><small>Armes, armures, skins…</small></span></button>
+<button type="button" data-forge-mode="renf" class="fm-tab ui-btn" role="tab"><span class="fm-ic">⚒️</span><span><b>Renforcer</b><small>+1 à +10 sur ton équipement</small></span></button>
+<button type="button" data-forge-mode="retr" class="fm-tab ui-btn" role="tab"><span class="fm-ic">✒️</span><span><b>Retravailler</b><small>Niveau et stats</small></span></button>
+</div>
+<div id="forge-cat-row" class="flex flex-wrap gap-2">
+<button type="button" data-forge-cat="Armes" class="forge-cat-tab ui-btn px-3.5 py-2 rounded-lg text-xs font-semibold bg-orange-500/20 text-orange-300 border border-orange-500/50">⚔️ Armes</button>
+<button type="button" data-forge-cat="Armures" class="forge-cat-tab ui-btn px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700">🛡️ Armures</button>
+<button type="button" data-forge-cat="Accessoires" class="forge-cat-tab ui-btn px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700">💍 Accessoires</button>
+<button type="button" data-forge-cat="Composants" class="forge-cat-tab ui-btn px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700">🧱 Composants</button>
+<button type="button" data-forge-cat="Skins d'Armes" class="forge-cat-tab ui-btn px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700">🗡️ Skins d'Armes</button>
+<button type="button" data-forge-cat="Skins d'Armures" class="forge-cat-tab ui-btn px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700">👘 Skins d'Armures</button>
+<button type="button" data-forge-cat="Casques, Capes & Ailes" class="forge-cat-tab ui-btn px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700">🦇 Casques, Capes &amp; Ailes</button>
+</div>
+<div id="forge-slot-filter" class="flex flex-wrap gap-1.5"></div>
+<div id="forge-recipes-list" class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3 scroll-pane"></div>
+<div class="melvor-card p-4 flex flex-wrap items-center justify-between gap-3">
+<div>
+<div class="text-xs font-semibold text-sky-300">♻️ Recyclage d'Atelier</div>
+<p class="text-xs text-slate-400 mt-0.5">
+Convertissez vos équipements Communs non équipés en Éclats de Forge et XP de Forge.
+</p>
+</div>
+<button id="btn-forge-recycle-commons" type="button"
+class="ui-btn px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs font-medium text-amber-300">
+Recycler les objets Communs
+</button>
+</div>
+</div>
+</section>
+<section id="view-inventaire" class="hidden game-view grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+<div class="lg:col-span-7 melvor-panel p-5 space-y-4">
+<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
+<div>
+<h2 class="text-base font-bold text-white">Sac d'Aventurier</h2>
+<p class="text-xs text-slate-400">Sélectionnez un emplacement pour inspecter et comparer l'objet.</p>
+</div>
+<div class="flex items-center gap-2">
+<div class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs tabular-nums">
+Emplacements : <b id="inv-slots-counter" class="text-amber-300">3 / 50</b>
+</div>
+<button id="btn-bag-upgrade" type="button" class="ui-btn px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold disabled:opacity-40"></button>
+</div>
+</div>
+<div class="flex flex-wrap items-center justify-between gap-3">
+<div class="flex flex-wrap gap-1.5 text-xs">
+<button type="button" data-inv-filter="Tout" class="inv-filter-tab px-3 py-1.5 rounded-lg font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40">Tout</button>
+<button type="button" data-inv-filter="Équipement" class="inv-filter-tab px-3 py-1.5 rounded-lg font-medium bg-slate-800 text-slate-300 border border-slate-700">Équipement</button>
+<button type="button" data-inv-filter="Ressources" class="inv-filter-tab px-3 py-1.5 rounded-lg font-medium bg-slate-800 text-slate-300 border border-slate-700">Ressources</button>
+<button type="button" data-inv-filter="Utile" title="Ressources utilisées dans les recettes de ton niveau" class="inv-filter-tab px-3 py-1.5 rounded-lg font-medium bg-slate-800 text-slate-300 border border-slate-700">⭐ Utile</button>
+<button type="button" data-inv-filter="Consommables" class="inv-filter-tab px-3 py-1.5 rounded-lg font-medium bg-slate-800 text-slate-300 border border-slate-700">Consommables</button>
+</div>
+<div class="flex items-center gap-2 text-xs">
+<label for="inv-sort-select" class="text-slate-400">Tri :</label>
+<select id="inv-sort-select"
+class="px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 focus:outline-none">
+<option value="rarete">Rareté</option>
+<option value="niveau">Niveau</option>
+<option value="quantite">Quantité</option>
+<option value="type">Type</option>
+</select>
+</div>
+</div>
+<div class="flex justify-end -mt-1"><button id="btn-inv-multi" type="button" class="tab-btn ui-btn text-xs">☑️ Sélection multiple</button></div>
+<div id="inv-grid-container"
+class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[520px] overflow-y-auto p-0.5 pr-1">
+</div>
+<div id="inv-multi-bar" class="hidden"></div>
+</div>
+<div class="lg:col-span-5 melvor-panel p-5 space-y-4">
+<div class="border-b border-slate-800 pb-3.5">
+<h2 class="text-base font-bold text-white">Inspection d'Objet</h2>
+</div>
+<div id="inv-inspector-panel"></div>
+</div>
+</section>
+<section id="view-garderobe" class="hidden game-view grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"></section>
+<section id="view-autel" class="hidden game-view space-y-4"></section>
+<section id="view-creuset" class="hidden game-view space-y-4"></section>
+<section id="view-compagnon" class="hidden game-view space-y-4"></section>
+<section id="view-autovente" class="hidden game-view space-y-6"></section>
+<section id="view-tuto" class="hidden game-view space-y-6"></section>
+<section id="view-competences" class="hidden game-view space-y-4"></section>
+<section id="view-ecurie" class="hidden game-view space-y-4"></section>
+<section id="view-succes" class="hidden game-view space-y-4"></section>
+<section id="view-classement" class="hidden game-view space-y-4"></section>
+<section id="view-codex" class="hidden game-view space-y-4"></section>
+<section id="view-objectifs" class="hidden game-view space-y-4"></section>
+<section id="view-groupe" class="hidden game-view space-y-4"></section>
+<section id="view-heros" class="hidden game-view grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+<div class="lg:col-span-5 melvor-panel p-5 space-y-5">
+<div class="flex items-center justify-between border-b border-slate-800 pb-3.5">
+<h2 class="text-base font-bold text-white">Équipement &amp; Portrait</h2>
+<span id="hero-view-subtitle" class="text-xs text-sky-300">Humain • Chevalier</span>
+</div>
+<div class="pd-frame">
+<div class="pd-grid">
+<div class="pd-col" id="pd-left"></div>
+<div class="pd-center">
+<div class="pd-portrait"><canvas id="hero-view-canvas" width="128" height="128" class="pixelated"></canvas></div>
+<div id="hero-view-title" class="text-sm font-bold text-amber-300 mt-2 text-center">Aldric — Combat Niv. 1</div>
+<div id="pd-bp" class="text-center mt-1"></div>
+<div id="pd-ilvl" class="text-[10px] text-slate-400 text-center"></div>
+</div>
+<div class="pd-col" id="pd-right"></div>
+</div>
+</div>
+<div class="space-y-2.5">
+<div id="hero-4slots-list" class="space-y-2.5"></div>
+</div>
+</div>
+<div class="lg:col-span-7 space-y-6">
+<div class="melvor-panel p-5 space-y-4">
+<div class="flex items-center justify-between">
+<h2 class="text-base font-bold text-white">Statistiques de Combat</h2>
+<span id="hero-injury-status" class="text-xs text-emerald-400 font-medium">● Pleine forme</span>
+</div>
+<div id="hero-combat-stats-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs tabular-nums"></div>
+</div>
+<div class="melvor-panel p-5 space-y-4">
+<div class="flex items-center justify-between">
+<h2 class="text-base font-bold text-white">Attributs Principaux <button type="button" data-cls-info-self class="ui-btn ml-1 align-middle w-5 h-5 rounded-full bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-bold leading-5" title="Guide de ta classe : quelles stats monter">i</button></h2>
+<span class="text-xs px-3 py-1 rounded-lg bg-slate-900 border border-amber-500/40 text-amber-300 tabular-nums">
+Points disponibles : <b id="hero-view-free-pts">0</b>
+</span>
+</div>
+<div id="hero-attributes-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+</div>
+<div class="melvor-panel p-5 space-y-3">
+<h2 class="text-base font-bold text-white">Bonus de Maîtrise des Métiers Actifs</h2>
+<div id="hero-masteries-summary" class="space-y-2 text-xs"></div>
+</div>
+</div>
+</section>
+</div>
+</main>
+</div>
+</section>
+<div id="modal-config" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+<div class="melvor-panel max-w-2xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+<div class="flex items-center justify-between border-b border-slate-700 pb-3">
+<h3 class="text-sm font-bold text-amber-400">Configuration UNIVERS_CONFIG &amp; Sprites PNG</h3>
+<button id="btn-close-config" type="button"
+class="ui-btn px-3 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-200">
+✕ Fermer
+</button>
+</div>
+<p class="text-xs text-slate-300 leading-relaxed">
+Tout l'univers est regroupé dans <code class="text-sky-300">UNIVERS_CONFIG</code> en haut du script. Renseignez <code class="text-amber-300">sprite: "assets/..."</code> sur n'importe quelle lignée, classe, monstre ou ressource pour remplacer automatiquement le dessin pixel-art par votre fichier PNG.
+</p>
+<textarea id="config-textarea" readonly rows="11"
+class="w-full p-3 bg-slate-950 border border-slate-700 rounded-lg text-xs font-mono text-emerald-300 focus:outline-none"></textarea>
+<div class="flex flex-wrap items-center justify-between gap-3">
+<button id="btn-open-reset-modal" type="button"
+class="ui-btn px-3.5 py-2 bg-rose-950 hover:bg-rose-900 border border-rose-700 rounded-lg text-xs text-rose-300">
+🗑️ Réinitialiser la partie
+</button>
+<div class="flex items-center gap-3">
+<span id="config-copied-msg" class="text-xs text-emerald-400 opacity-0 transition-opacity">✓ Copié !</span>
+<button id="btn-copy-config" type="button"
+class="ui-btn px-4 py-2 bg-amber-600 hover:bg-amber-500 rounded-lg text-xs font-semibold text-white">
+📋 Copier UNIVERS_CONFIG
+</button>
+</div>
+</div>
+</div>
+</div>
+<div id="modal-reset" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+<div class="melvor-panel max-w-md w-full p-5 space-y-4">
+<h3 class="text-sm font-bold text-rose-400">Effacer toute la progression ?</h3>
+<p class="text-xs text-slate-300 leading-relaxed">
+Votre personnage, vos niveaux de métiers, vos maîtrises, votre inventaire, votre collection de skins et votre or seront supprimés pour retourner au créateur de personnage. Cette action est définitive.
+</p>
+<div class="flex justify-end gap-2.5">
+<button id="btn-cancel-reset" type="button"
+class="ui-btn px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-200">
+Annuler
+</button>
+<button id="btn-confirm-reset" type="button"
+class="ui-btn px-4 py-2 bg-rose-700 hover:bg-rose-600 rounded-lg text-xs font-semibold text-white">
+Effacer et Recommencer
+</button>
+</div>
+</div>
+</div>
+<div id="modal-marchand" class="hidden fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4">
+<div class="melvor-panel max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+<div class="flex items-center justify-between border-b border-slate-700 pb-3"><h3 class="text-sm font-bold text-amber-400">🛒 Marchand ambulant</h3>
+<div class="flex items-center gap-2"><span class="text-xs px-2 py-1 rounded bg-amber-950/60 border border-amber-500/40 text-amber-200 tabular-nums">🎫 <b id="modal-marchand-coupons">0</b></span>
+<button id="modal-marchand-close" type="button" class="ui-btn px-3 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-200">✕</button></div></div>
+<div class="text-[10px] text-slate-500">Stock limité, il repart après ta prochaine expédition. Équipements plafonnés à ton niveau.</div>
+<div id="modal-marchand-body" class="space-y-2"></div>
+</div>
+</div>
+<div id="modal-patch" class="hidden fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4">
+<div class="melvor-panel max-w-xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+<div class="border-b border-slate-700 pb-3"><h3 id="modal-patch-title" class="text-sm font-bold text-amber-400">📜 Nouveautés</h3></div>
+<div id="modal-patch-body" class="space-y-3 text-xs text-slate-300"></div>
+<div class="flex justify-between gap-2 pt-1">
+<button id="btn-patch-more" type="button" class="ui-btn px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-300">Voir tout l'historique</button>
+<button id="btn-patch-close" type="button" class="ui-btn ml-auto px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 rounded-lg text-xs font-bold text-amber-200">C'est parti !</button>
+</div>
+</div>
+</div>
+<div id="modal-io" class="hidden fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4">
+<div class="melvor-panel max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+<div class="flex items-center justify-between border-b border-slate-700 pb-3"><h3 class="text-sm font-bold text-amber-400">💾 Export / Import de sauvegarde</h3>
+<button id="btn-io-close" type="button" class="ui-btn px-3 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-200">✕ Fermer</button></div>
+<div id="modal-io-body" class="space-y-3"></div>
+</div>
+</div>
+<div id="modal-info" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+<div class="melvor-panel max-w-2xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+<div class="flex items-center justify-between border-b border-slate-700 pb-3">
+<h3 id="modal-info-title" class="text-sm font-bold text-amber-400">Informations</h3>
+<button id="btn-close-info" type="button"
+class="ui-btn px-3 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg text-xs text-slate-200">✕ Fermer</button>
+</div>
+<div id="modal-info-body" class="space-y-3 text-xs text-slate-300"></div>
+</div>
+</div>
+<div id="mob-vitals" aria-hidden="true">
+<canvas id="mv-hero" width="128" height="128"></canvas>
+<div class="mv-col">
+<div class="mv-row"><span class="lb text-emerald-400">PV</span><div class="mv-bar"><i id="mv-hp" class="bg-emerald-500" style="width:100%"></i></div><span id="mv-hp-t" class="tx">0/0</span></div>
+<div class="mv-row"><span class="lb text-sky-400">PM</span><div class="mv-bar"><i id="mv-mp" class="bg-sky-500" style="width:100%"></i></div><span id="mv-mp-t" class="tx">0/0</span></div>
+</div>
+<div id="mv-enemy"><span id="mv-en-name" class="nm">Ennemi</span><div class="mv-bar"><i id="mv-en-hp" class="bg-rose-500" style="width:100%"></i></div></div>
+<span id="mv-pot" class="mv-pot">🧪 0</span>
+<span id="mv-gold"><i class=pxi-or></i> 0</span>
+</div>
+<div id="mob-backdrop"></div>
+<div id="camp-deco-full" class="hidden" role="dialog" aria-label="Décorer mon camp">
+<div class="cdf-head"><h3>🎨 Décorer mon camp</h3><button type="button" class="ui-btn cdf-x" data-cdf-close aria-label="Fermer">✕</button></div>
+<div id="cdf-stage"></div>
+<div id="cdf-sel" class="cdf-sel"></div>
+<p class="cdf-hint">Touche un meuble pour le poser • glisse-le sur le camp pour le placer • glisse le décor pour défiler</p>
+<div id="cdf-grid" class="cdf-grid"></div>
+</div>
+<div id="camp-meubles" class="hidden" role="dialog" aria-labelledby="cm-title">
+<div class="cm-panel"><div class="cm-head"><h3 id="cm-title">🪑 Mes meubles</h3><button type="button" class="ui-btn opt-x" data-cm-close aria-label="Fermer">✕</button></div>
+<p class="cm-hint"></p><div id="cm-grid" class="cm-grid"></div></div>
+</div>
+<div id="nav-hub" class="hidden" role="dialog" aria-modal="true" aria-labelledby="hub-title">
+<div class="hub-panel">
+<div class="hub-head"><h3 id="hub-title">▦ Vue d'ensemble</h3><button type="button" id="hub-close" class="ui-btn opt-x" aria-label="Fermer">✕</button></div>
+<div id="hub-body"></div>
+</div>
+</div>
+<div id="modal-options" class="hidden fixed inset-0 z-[65] bg-black/75 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="opt-title">
+<div class="opt-panel melvor-panel">
+<div class="opt-head"><h3 id="opt-title">⚙️ Menu Options</h3><button type="button" id="opt-close" class="ui-btn opt-x" aria-label="Fermer">✕</button></div>
+<div class="opt-sec">
+<div class="opt-lbl">🎚️ Son</div>
+<div class="opt-vol"><label><input id="opt-chk-music" type="checkbox"> 🎵 Musique</label><input id="opt-rng-music" type="range" min="0" max="100" step="1"><span id="opt-lbl-music">0%</span></div>
+<div class="opt-vol"><label><input id="opt-chk-sfx" type="checkbox"> 🔊 Bruitages</label><input id="opt-rng-sfx" type="range" min="0" max="100" step="1"><span id="opt-lbl-sfx">0%</span></div>
+</div>
+<div class="opt-sec">
+<div class="opt-lbl">🎨 Apparence des menus</div>
+<div class="opt-theme"><button type="button" class="ui-btn" data-theme="parch">📜 Parchemin</button><button type="button" class="ui-btn" data-theme="sombre">🌙 Sombre</button></div>
+</div>
+<div class="opt-sec">
+<div class="opt-lbl">💾 Sauvegarde <span id="opt-slot" class="opt-slot"></span></div>
+<div class="opt-grid">
+<button type="button" class="opt-btn ui-btn" data-opt="save"><span>💾</span>Sauvegarder maintenant</button>
+<button type="button" class="opt-btn ui-btn" data-opt="slots"><span>🗂️</span>Changer d'emplacement</button>
+<button type="button" class="opt-btn ui-btn" data-opt="io"><span>📦</span>Exporter / Importer</button>
+</div>
+</div>
+<div class="opt-sec">
+<div class="opt-lbl">⏱️ Temps de jeu</div>
+<div id="opt-temps"></div>
+</div>
+<div class="opt-sec">
+<div class="opt-lbl">❤️ Communauté & soutien</div>
+<div class="opt-grid">
+<button type="button" class="opt-btn ui-btn" data-opt="discord"><span>💬</span>Discord</button>
+<button type="button" class="opt-btn ui-btn" data-opt="insta"><span>📸</span>Instagram</button>
+<button type="button" class="opt-btn ui-btn opt-sup" data-opt="kofi"><span>☕</span>Soutenir le jeu</button>
+</div>
+</div>
+<div class="opt-sec">
+<div class="opt-lbl">📚 Infos</div>
+<div class="opt-grid">
+<button type="button" class="opt-btn ui-btn" data-opt="patch"><span>📜</span>Notes de mise à jour</button>
+<button type="button" class="opt-btn ui-btn" data-opt="tuto"><span>📖</span>Tutoriel</button>
+<button type="button" class="opt-btn ui-btn" data-opt="prologue"><span>🎬</span>Revoir le prologue</button>
+</div>
+</div>
+<div class="opt-sec">
+<div class="opt-lbl">🛠️ Avancé</div>
+<div class="opt-grid">
+<button type="button" class="opt-btn ui-btn" data-opt="config"><span>🔧</span>Configuration avancée</button>
+<button type="button" class="opt-btn opt-danger ui-btn" data-opt="reset"><span>🗑️</span>Effacer &amp; recommencer</button>
+</div>
+</div>
+<button type="button" id="opt-resume" class="opt-resume ui-btn">▶ Reprendre</button>
+</div>
+</div>
+<nav id="mob-tabbar" aria-label="Navigation mobile">
+<button type="button" class="mob-tab ui-btn" data-mtab="expedition"><span class="mt-ic">🗺️</span>Expédition</button>
+<button type="button" class="mob-tab ui-btn" data-mtab="campement"><span class="mt-ic">🏕️</span>Camp</button>
+<button type="button" class="mob-tab ui-btn" data-mtab="inventaire"><span class="mt-ic">🎒</span>Sac</button>
+<button type="button" class="mob-tab ui-btn" data-mtab="heros"><span class="mt-ic">🧙</span>Héros<span id="mt-heros-dot" class="mt-dot hidden"></span></button>
+<button type="button" class="mob-tab ui-btn" data-mtab="menu"><span class="mt-ic">☰</span>Menu</button>
+</nav>
+<div id="upd-banner" role="button">✨ <span id="upd-txt">Nouvelle version disponible</span> <b>Mettre à jour</b></div>
+<div id="toast-banner"
+class="pointer-events-none fixed bottom-5 right-5 z-50 bg-slate-900 border border-amber-400/60 shadow-xl rounded-lg px-4 py-2.5 text-xs font-medium text-amber-200 opacity-0 translate-y-2 transition-all duration-200">
+Sauvegarde effectuée !
+</div>
+<script src="js/jeu.js?v=1.90.2"></script>
+<script src="js/quete.js?v=1.90.2"></script>
+<script src="js/neant.js?v=1.90.2"></script>
+<script src="js/traversee.js?v=1.90.2"></script>
+<script src="js/joaillerie.js?v=1.90.2"></script>
+<script src="js/noel.js?v=1.90.2"></script>
+<script src="js/ombres.js?v=1.90.2"></script>
+<script src="js/musique.js?v=1.90.2"></script>
+<script src="js/multi.js?v=1.90.2"></script>
+<link rel="stylesheet" href="css/interface.css?v=1.90.2">
+<script src="js/interface.js?v=1.90.2"></script>
+<script src="js/options.js?v=1.90.2"></script>
+</body>
+</html>
